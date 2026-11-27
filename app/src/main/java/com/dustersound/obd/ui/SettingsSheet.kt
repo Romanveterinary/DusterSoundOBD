@@ -340,11 +340,52 @@ fun SettingsSheet(
             SectionTitle("СИСТЕМА ТА POCO / HYPEROS")
 
             ToggleRow(
+                title = "Турбо-відгук (тільки RPM на вкладці Звук)",
+                subtitle = "Мінімальна затримка звуку — вимикає зайві PID-и на вкладці Звук",
+                checked = settings.turboRpmOnly,
+                onCheckedChange = { AppController.updateSettings(settings.copy(turboRpmOnly = it)) }
+            )
+
+            ToggleRow(
                 title = "Читати навантаження двигуна (PID 0104)",
                 subtitle = "Різніший звук під газом і накатом (трохи знижує Hz)",
                 checked = settings.readEngineLoad,
                 onCheckedChange = { AppController.updateSettings(settings.copy(readEngineLoad = it)) }
             )
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Фіксація орієнтації екрана (щоб не крутився на полиці)",
+                color = TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(0 to "Авто", 1 to "Альбом ⟲", 2 to "Альбом ⟳", 3 to "Портрет").forEach { (mode, label) ->
+                    val active = settings.orientationLock == mode
+                    Surface(
+                        color = if (active) AccentOrange.copy(alpha = 0.22f) else SurfaceElevated,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (active) AccentOrange else BorderSubtle),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { AppController.updateSettings(settings.copy(orientationLock = mode)) }
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) AccentOrange else TextPrimary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 4.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
 
             ToggleRow(
                 title = "Не вимикати екран",

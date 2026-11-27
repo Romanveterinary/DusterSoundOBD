@@ -10,19 +10,21 @@ data class AppSettings(
     val selectedPresetId: String = "v8_muscle",
     val idleRpm: Int = 750,
     val maxRpm: Int = 6200,
-    val rpmSmoothing: Float = 0.22f,
+    val rpmSmoothing: Float = 0.10f, // Lower default for snappier response
     val volume: Float = 0.85f,
     val turboGain: Float = 0.65f,
     val popsLevel: Int = 1, // 0 = off, 1 = medium, 2 = aggressive
     val speakerBassCut: Boolean = true,
     val readEngineLoad: Boolean = true,
+    val turboRpmOnly: Boolean = false, // Poll ONLY 010C1 on Sound tab for min latency
     val keepScreenOn: Boolean = true,
     val backgroundMode: Boolean = true,
+    val orientationLock: Int = 0, // 0=Auto, 1=Landscape, 2=ReverseLandscape, 3=Portrait
     // Phase 2: Speed, 6-speed 4x4 shift indicator & LPG guard
     val shiftUpRpm: Int = 2900,
     val lpgGuardEnabled: Boolean = true,
-    val speedCorrectionPct: Int = 0, // -10 .. +10 %
-    val overSpeedBlinkDelaySec: Int = 300 // 0 = immediately, 60 = 1 min, 300 = 5 min
+    val speedCorrectionPct: Int = 0,
+    val overSpeedBlinkDelaySec: Int = 300
 )
 
 class SettingsStore(context: Context) {
@@ -36,14 +38,16 @@ class SettingsStore(context: Context) {
         selectedPresetId = prefs.getString("preset_id", "v8_muscle") ?: "v8_muscle",
         idleRpm = prefs.getInt("idle_rpm", 750),
         maxRpm = prefs.getInt("max_rpm", 6200),
-        rpmSmoothing = prefs.getFloat("rpm_smoothing", 0.22f),
+        rpmSmoothing = prefs.getFloat("rpm_smoothing", 0.10f),
         volume = prefs.getFloat("volume", 0.85f),
         turboGain = prefs.getFloat("turbo_gain", 0.65f),
         popsLevel = prefs.getInt("pops_level", 1),
         speakerBassCut = prefs.getBoolean("speaker_bass_cut", true),
         readEngineLoad = prefs.getBoolean("read_engine_load", true),
+        turboRpmOnly = prefs.getBoolean("turbo_rpm_only", false),
         keepScreenOn = prefs.getBoolean("keep_screen_on", true),
         backgroundMode = prefs.getBoolean("background_mode", true),
+        orientationLock = prefs.getInt("orientation_lock", 0),
         shiftUpRpm = prefs.getInt("shift_up_rpm", 2900),
         lpgGuardEnabled = prefs.getBoolean("lpg_guard_enabled", true),
         speedCorrectionPct = prefs.getInt("speed_correction_pct", 0),
@@ -64,8 +68,10 @@ class SettingsStore(context: Context) {
             .putInt("pops_level", settings.popsLevel)
             .putBoolean("speaker_bass_cut", settings.speakerBassCut)
             .putBoolean("read_engine_load", settings.readEngineLoad)
+            .putBoolean("turbo_rpm_only", settings.turboRpmOnly)
             .putBoolean("keep_screen_on", settings.keepScreenOn)
             .putBoolean("background_mode", settings.backgroundMode)
+            .putInt("orientation_lock", settings.orientationLock)
             .putInt("shift_up_rpm", settings.shiftUpRpm)
             .putBoolean("lpg_guard_enabled", settings.lpgGuardEnabled)
             .putInt("speed_correction_pct", settings.speedCorrectionPct)

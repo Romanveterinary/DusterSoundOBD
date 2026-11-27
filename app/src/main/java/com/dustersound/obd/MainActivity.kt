@@ -1,6 +1,7 @@
 package com.dustersound.obd
 
 import android.Manifest
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.os.Build
@@ -97,6 +98,15 @@ class MainActivity : ComponentActivity() {
                         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                     } else {
                         window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+
+                LaunchedEffect(settings.orientationLock) {
+                    requestedOrientation = when (settings.orientationLock) {
+                        1 -> ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                        2 -> ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE
+                        3 -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                        else -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
                     }
                 }
 

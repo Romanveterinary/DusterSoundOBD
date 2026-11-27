@@ -223,6 +223,16 @@ object AppController {
         blipBoost = 1f
     }
 
+    fun triggerHorn() {
+        synthesizer.triggerHorn()
+    }
+
+    fun cycleOrientationLock() {
+        val current = _settings.value
+        val next = (current.orientationLock + 1) % 4
+        updateSettings(current.copy(orientationLock = next))
+    }
+
     fun selectPreset(preset: EnginePreset) {
         _activePreset.value = preset
         synthesizer.preset = preset
@@ -253,6 +263,7 @@ object AppController {
         synthesizer.popsLevel = s.popsLevel
         synthesizer.speakerBassCut = s.speakerBassCut
         obdManager.readEngineLoad = s.readEngineLoad
+        obdManager.turboRpmOnly = s.turboRpmOnly
     }
 
     fun getVirtualRpm(): Int = synthesizer.currentVirtualRpm.toInt()

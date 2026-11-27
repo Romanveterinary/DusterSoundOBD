@@ -245,12 +245,14 @@ fun SpeedScreen(
                 }
             }
 
-            // BOTTOM: Duster Coolant Temperature Bar + Voltage
+            // BOTTOM: Duster Coolant Temperature Bar + Voltage + Tap-to-Lock Orientation
             CoolantTempBottomBar(
                 tempC = telemetry.coolantTempC,
                 voltage = telemetry.voltage,
                 overheat = overheat,
-                blinkAlpha = blinkAlpha
+                blinkAlpha = blinkAlpha,
+                orientationLock = settings.orientationLock,
+                onCycleOrientation = { AppController.cycleOrientationLock() }
             )
         }
     }
@@ -423,7 +425,9 @@ private fun CoolantTempBottomBar(
     tempC: Int?,
     voltage: Float?,
     overheat: Boolean,
-    blinkAlpha: Float
+    blinkAlpha: Float,
+    orientationLock: Int,
+    onCycleOrientation: () -> Unit
 ) {
     val (barColor, label) = when {
         tempC == null -> TextSecondary to "ОЧІКУВАННЯ OBD"
@@ -432,6 +436,13 @@ private fun CoolantTempBottomBar(
         tempC <= 97 -> SpeedGreen to "НОРМА"
         tempC <= 102 -> SpeedYellow to "ГАРЯЧЕ"
         else -> StatusRed to "ПЕРЕГРІВ!"
+    }
+
+    val orientLabel = when (orientationLock) {
+        1 -> "⟲ ФІКС"
+        2 -> "⟳ ФІКС"
+        3 -> "▯ ФІКС"
+        else -> "↻ АВТО"
     }
 
     // Scale 30°C .. 110°C into 0..1 bar fill
@@ -474,12 +485,33 @@ private fun CoolantTempBottomBar(
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.alpha(if (overheat) blinkAlpha else 1f)
             )
-            Text(
-                text = voltage?.let { String.format("%.1f V", it) } ?: "--.- V",
-                color = TextSecondary,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = voltage?.let { String.format("%.1f V", it) } ?: "--.- V",
+                    color = TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Surface(
+                    color = if (orientationLock != 0) StatusYellow.copy(alpha = 0.2f) else SurfaceDark,
+                    shape = RoundedCornerShape(8.dp),
+                    border = BorderStroke(1.dp, if (orientationLock != 0) StatusYellow else BorderSubtle),
+                    modifier = Modifier.pointerInput(Unit) {
+                        detectTapGestures(onTap = { onCycleOrientation() })
+                    }
+                ) {
+                    Text(
+                        text = orientLabel,
+                        color = if (orientationLock != 0) StatusYellow else TextSecondary,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                    )
+                }
+            }
         }
     }
 }

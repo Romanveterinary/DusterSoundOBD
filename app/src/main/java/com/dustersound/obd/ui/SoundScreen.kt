@@ -25,7 +25,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.Campaign
 import androidx.compose.material.icons.rounded.PowerSettingsNew
+import androidx.compose.material.icons.rounded.ScreenLockRotation
+import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -43,9 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -58,7 +58,6 @@ import androidx.compose.ui.unit.sp
 import com.dustersound.obd.AppController
 import com.dustersound.obd.audio.EnginePreset
 import com.dustersound.obd.audio.EnginePresets
-import com.dustersound.obd.audio.PresetCategory
 import com.dustersound.obd.obd.ObdConnectionState
 import com.dustersound.obd.ui.components.TachometerGauge
 import com.dustersound.obd.ui.theme.BorderSubtle
@@ -90,8 +89,6 @@ fun SoundScreen(
 
     val accentColor = Color(activePreset.accentHex)
     val virtualRpm = AppController.getVirtualRpm()
-    var selectedCategory by rememberSaveable { mutableStateOf(activePreset.category) }
-    val visiblePresets = EnginePresets.byCategory(selectedCategory)
 
     if (isLandscape) {
         Row(
@@ -122,6 +119,8 @@ fun SoundScreen(
                             onRequestObdConnect()
                         }
                     },
+                    orientationLock = settings.orientationLock,
+                    onCycleOrientation = { AppController.cycleOrientationLock() },
                     onOpenSettings = onOpenSettings,
                     onExitApp = onExitApp
                 )
@@ -153,14 +152,8 @@ fun SoundScreen(
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                CategoryTabsRow(
-                    selected = selectedCategory,
-                    accentColor = accentColor,
-                    onSelect = { selectedCategory = it }
-                )
-
                 PresetCarousel(
-                    presets = visiblePresets,
+                    presets = EnginePresets.all,
                     activePreset = activePreset,
                     onSelect = { AppController.selectPreset(it) },
                     compact = true
@@ -178,8 +171,10 @@ fun SoundScreen(
                 BottomAudioControls(
                     isMuted = isMuted,
                     volume = settings.volume,
+                    hornLabel = activePreset.hornLabel,
                     accentColor = accentColor,
                     onToggleMute = { AppController.toggleMute() },
+                    onHorn = { AppController.triggerHorn() },
                     onVolumeChange = { AppController.updateSettings(settings.copy(volume = it)) }
                 )
             }
@@ -206,6 +201,8 @@ fun SoundScreen(
                         onRequestObdConnect()
                     }
                 },
+                orientationLock = settings.orientationLock,
+                onCycleOrientation = { AppController.cycleOrientationLock() },
                 onOpenSettings = onOpenSettings,
                 onExitApp = onExitApp
             )
@@ -248,16 +245,8 @@ fun SoundScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
-            CategoryTabsRow(
-                selected = selectedCategory,
-                accentColor = accentColor,
-                onSelect = { selectedCategory = it }
-            )
-
-            Spacer(modifier = Modifier.height(6.dp))
-
             PresetCarousel(
-                presets = visiblePresets,
+                presets = EnginePresets.all,
                 activePreset = activePreset,
                 onSelect = { AppController.selectPreset(it) },
                 compact = false
@@ -268,8 +257,10 @@ fun SoundScreen(
             BottomAudioControls(
                 isMuted = isMuted,
                 volume = settings.volume,
+                hornLabel = activePreset.hornLabel,
                 accentColor = accentColor,
                 onToggleMute = { AppController.toggleMute() },
+                onHorn = { AppController.triggerHorn() },
                 onVolumeChange = { AppController.updateSettings(settings.copy(volume = it)) }
             )
         }
@@ -281,7 +272,9 @@ private fun TopStatusBar(
     connectionState: ObdConnectionState,
     pollingHz: Float,
     isTestMode: Boolean,
+    orientationLock: Int,
     onConnectToggle: () -> Unit,
+    onCycleOrientation: () -> Unit,
     onOpenSettings: () -> Unit,
     onExitApp: () -> Unit
 ) {
@@ -341,7 +334,27 @@ private fun TopStatusBar(
             }
         }
 
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(6.dp))
+
+        IconButton(
+            onClick = onCycleOrientation,
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (orientationLock != 0) StatusYellow.copy(alpha = 0.22f) else SurfaceElevated)
+        ) {
+            Icon(
+                imageVector = if (orientationLock != 0) {
+                    Icons.Rounded.ScreenLockRotation
+                } else {
+                    Icons.Rounded.ScreenRotation
+                },
+                contentDescription = "Орієнтація екрана",
+                tint = if (orientationLock != 0) StatusYellow else TextPrimary
+            )
+        }
+
+        Spacer(modifier = Modifier.width(6.dp))
 
         IconButton(
             onClick = onOpenSettings,
@@ -519,43 +532,6 @@ private fun TestThrottlePanel(
 }
 
 @Composable
-private fun CategoryTabsRow(
-    selected: PresetCategory,
-    accentColor: Color,
-    onSelect: (PresetCategory) -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        PresetCategory.entries.forEach { cat ->
-            val active = cat == selected
-            Surface(
-                color = if (active) accentColor.copy(alpha = 0.2f) else SurfaceDark,
-                shape = RoundedCornerShape(10.dp),
-                border = BorderStroke(1.dp, if (active) accentColor else BorderSubtle),
-                modifier = Modifier
-                    .weight(1f)
-                    .clickable { onSelect(cat) }
-            ) {
-                Box(
-                    modifier = Modifier.padding(vertical = 7.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = cat.label,
-                        color = if (active) accentColor else TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun PresetCarousel(
     presets: List<EnginePreset>,
     activePreset: EnginePreset,
@@ -619,14 +595,16 @@ private fun PresetCarousel(
 private fun BottomAudioControls(
     isMuted: Boolean,
     volume: Float,
+    hornLabel: String,
     accentColor: Color,
     onToggleMute: () -> Unit,
+    onHorn: () -> Unit,
     onVolumeChange: (Float) -> Unit
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Button(
             onClick = onToggleMute,
@@ -635,18 +613,40 @@ private fun BottomAudioControls(
                 containerColor = if (isMuted) SurfaceElevated else accentColor,
                 contentColor = if (isMuted) TextPrimary else Color.Black
             ),
-            contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
+            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
         ) {
             Icon(
                 imageVector = if (isMuted) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp)
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
             Text(
                 text = if (isMuted) "MUTE" else "ЗВУК",
                 fontWeight = FontWeight.Black,
-                fontSize = 14.sp
+                fontSize = 13.sp
+            )
+        }
+
+        FilledTonalButton(
+            onClick = onHorn,
+            shape = RoundedCornerShape(16.dp),
+            colors = ButtonDefaults.filledTonalButtonColors(
+                containerColor = accentColor.copy(alpha = 0.22f),
+                contentColor = accentColor
+            ),
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 14.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Campaign,
+                contentDescription = null,
+                modifier = Modifier.size(20.dp)
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text(
+                text = hornLabel,
+                fontWeight = FontWeight.Black,
+                fontSize = 12.sp
             )
         }
 

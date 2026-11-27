@@ -17,6 +17,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import kotlin.math.abs
 
 class BluetoothObdManager(
     private val bluetoothAdapter: BluetoothAdapter?
@@ -31,6 +32,9 @@ class BluetoothObdManager(
     private var inputStream: InputStream? = null
     private var outputStream: OutputStream? = null
 
+    @Volatile
+    private var manualDisconnect = false
+
     private val _connectionState = MutableStateFlow<ObdConnectionState>(ObdConnectionState.Disconnected)
     val connectionState: StateFlow<ObdConnectionState> = _connectionState.asStateFlow()
 
@@ -40,10 +44,9 @@ class BluetoothObdManager(
     @Volatile
     var readEngineLoad: Boolean = true
 
-    /**
-     * When true (Speed tab active), poll Speed (010D) every cycle so speedometer is ultra-responsive.
-     * When false (Sound tab active), prioritize RPM (010C) every cycle and poll Speed every 4th cycle.
-     */
+    @Volatile
+    var turboRpmOnly: Boolean = false
+
     @Volatile
     var speedPriorityMode: Boolean = false
 
@@ -68,6 +71,8 @@ class BluetoothObdManager(
     @SuppressLint("MissingPermission")
     fun connect(address: String, deviceName: String) {
         disconnect()
+        manualDisconnect = false
+
         val adapter = bluetoothAdapter
         if (adapter == null || !adapter.isEnabled) {
             _connectionState.value = ObdConnectionState.Error("Увімкніть Bluetooth")
@@ -75,31 +80,31 @@ class BluetoothObdManager(
         }
 
         pollingJob = scope.launch {
-            _connectionState.value = ObdConnectionState.Connecting(deviceName)
-            try {
-                val device = adapter.getRemoteDevice(address)
+            while (isActive && !manualDisconnect) {
+                _connectionState.value = ObdConnectionState.Connecting(deviceName)
                 try {
-                    adapter.cancelDiscovery()
-                } catch (_: Exception) {
+                    val device = adapter.getRemoteDevice(address)
+                    try {
+                        adapter.cancelDiscovery()
+                    } catch (_: Exception) {
+                    }
+
+                    val btSocket = openSocketWithFallback(device)
+                    socket = btSocket
+                    inputStream = btSocket.inputStream
+                    outputStream = btSocket.outputStream
+
+                    _connectionState.value = ObdConnectionState.Initializing(deviceName)
+                    initializeElm327()
+
+                    _connectionState.value = ObdConnectionState.Connected(deviceName)
+                    runFastPollingLoop()
+                } catch (e: Exception) {
+                    closeSocketQuietly()
+                    if (!isActive || manualDisconnect) break
+                    _connectionState.value = ObdConnectionState.Error("Перепідключення OBD...")
+                    delay(3000)
                 }
-
-                val btSocket = openSocketWithFallback(device)
-                socket = btSocket
-                inputStream = btSocket.inputStream
-                outputStream = btSocket.outputStream
-
-                _connectionState.value = ObdConnectionState.Initializing(deviceName)
-                initializeElm327()
-
-                _connectionState.value = ObdConnectionState.Connected(deviceName)
-                runFastPollingLoop()
-            } catch (e: Exception) {
-                if (isActive) {
-                    _connectionState.value = ObdConnectionState.Error(
-                        e.message ?: "Помилка з'єднання з OBD2"
-                    )
-                }
-                closeSocketQuietly()
             }
         }
     }
@@ -118,15 +123,16 @@ class BluetoothObdManager(
     }
 
     private suspend fun initializeElm327() {
-        sendCommand("ATZ", timeoutMs = 2500)
-        delay(250)
-        sendCommand("ATE0")
-        sendCommand("ATL0")
-        sendCommand("ATS0")
-        sendCommand("ATH0")
-        sendCommand("ATAT2")
-        sendCommand("ATSP0")
-        sendCommand("010C", timeoutMs = 3000)
+        sendCommand("ATZ", timeoutMs = 2200)
+        delay(200)
+        sendCommand("ATE0")   // Echo off
+        sendCommand("ATL0")   // Linefeeds off
+        sendCommand("ATS0")   // Spaces off
+        sendCommand("ATH0")   // Headers off
+        sendCommand("ATAT2")  // Aggressive adaptive timing
+        sendCommand("ATST10") // Short 64ms timeout instead of 200ms
+        sendCommand("ATSP0")  // Auto protocol
+        sendCommand("010C", timeoutMs = 2500)
     }
 
     private suspend fun runFastPollingLoop() {
@@ -140,20 +146,32 @@ class BluetoothObdManager(
         var currentHz = 0f
 
         var lastRpm = 0
+        var pendingSpikeRpm = -1
         var lastSpeed = 0
         var lastLoad = 20
         var lastCoolant: Int? = null
         var lastVoltage: Float? = null
 
-        while (pollingJob?.isActive == true && socket?.isConnected == true) {
+        while (pollingJob?.isActive == true && socket?.isConnected == true && !manualDisconnect) {
             val suffix = if (useSingleFrameHint) "1" else ""
 
-            // Always read RPM (needed for sound + gear detection)
-            val rpmResp = sendCommand("010C$suffix", timeoutMs = 1000)
+            // Primary: RPM (010C)
+            val rpmResp = sendCommand("010C$suffix", timeoutMs = 800)
             val parsedRpm = parseRpm(rpmResp)
 
-            if (parsedRpm >= 0) {
-                lastRpm = parsedRpm
+            if (parsedRpm in 0..8500) {
+                // Glitch/spike filter: ignore single-frame impossible jumps (>2800 RPM) unless confirmed twice
+                if (lastRpm > 300 && abs(parsedRpm - lastRpm) > 2800) {
+                    if (pendingSpikeRpm >= 0 && abs(parsedRpm - pendingSpikeRpm) < 1200) {
+                        lastRpm = parsedRpm
+                        pendingSpikeRpm = -1
+                    } else {
+                        pendingSpikeRpm = parsedRpm
+                    }
+                } else {
+                    lastRpm = parsedRpm
+                    pendingSpikeRpm = -1
+                }
                 singleFrameFailures = 0
                 samplesInWindow++
             } else if (useSingleFrameHint) {
@@ -165,38 +183,42 @@ class BluetoothObdManager(
 
             cycleCount++
 
-            // Speed PID (010D): every cycle in Speed tab, every 4th cycle in Sound tab
-            if (speedPriorityMode || cycleCount % 4 == 0) {
-                val spdResp = sendCommand("010D$suffix", timeoutMs = 800)
-                val parsedSpd = parseSpeed(spdResp)
-                if (parsedSpd in 0..255) {
-                    lastSpeed = parsedSpd
-                }
-            }
+            val skipExtrasForTurbo = turboRpmOnly && !speedPriorityMode
 
-            // Engine Load PID (0104): every 3rd cycle in Speed tab (for Eco bar), every 4th in Sound tab
-            val loadModulo = if (speedPriorityMode) 3 else 4
-            if (readEngineLoad && cycleCount % loadModulo == 0) {
-                val loadResp = sendCommand("0104$suffix", timeoutMs = 800)
-                val parsedLoad = parseEngineLoad(loadResp)
-                if (parsedLoad in 0..100) {
-                    lastLoad = parsedLoad
+            if (!skipExtrasForTurbo) {
+                // Stagger Speed and Load on DIFFERENT cycles so there is never a double-query pause!
+                val shouldPollSpeed = speedPriorityMode || (cycleCount % 4 == 1)
+                if (shouldPollSpeed) {
+                    val spdResp = sendCommand("010D$suffix", timeoutMs = 700)
+                    val parsedSpd = parseSpeed(spdResp)
+                    if (parsedSpd in 0..240) {
+                        lastSpeed = parsedSpd
+                    }
+                }
+
+                val shouldPollLoad = readEngineLoad && (if (speedPriorityMode) cycleCount % 3 == 0 else cycleCount % 4 == 3)
+                if (shouldPollLoad) {
+                    val loadResp = sendCommand("0104$suffix", timeoutMs = 700)
+                    val parsedLoad = parseEngineLoad(loadResp)
+                    if (parsedLoad in 0..100) {
+                        lastLoad = parsedLoad
+                    }
                 }
             }
 
             val now = System.currentTimeMillis()
 
-            // Coolant temp PID (0105): every 10 seconds (zero impact on RPM/Speed rate)
-            if (now - lastCoolantTimeMs >= 10000L) {
+            // Coolant temp (0105) every 10s
+            if (now - lastCoolantTimeMs >= 10000L && !skipExtrasForTurbo) {
                 lastCoolantTimeMs = now
-                val tempResp = sendCommand("0105$suffix", timeoutMs = 800)
+                val tempResp = sendCommand("0105$suffix", timeoutMs = 700)
                 parseCoolantTemp(tempResp)?.let { lastCoolant = it }
             }
 
-            // Battery voltage (ATRV): every 8 seconds
-            if (now - lastVoltageTimeMs >= 8000L) {
+            // Battery voltage (ATRV) every 10s
+            if (now - lastVoltageTimeMs >= 10000L && !skipExtrasForTurbo) {
                 lastVoltageTimeMs = now
-                val voltResp = sendCommand("ATRV", timeoutMs = 800)
+                val voltResp = sendCommand("ATRV", timeoutMs = 700)
                 parseVoltage(voltResp)?.let { lastVoltage = it }
             }
 
@@ -220,7 +242,7 @@ class BluetoothObdManager(
     }
 
     @Throws(IOException::class)
-    private fun sendCommand(command: String, timeoutMs: Long = 1200): String {
+    private fun sendCommand(command: String, timeoutMs: Long = 1000): String {
         val out = outputStream ?: throw IOException("OBD вихідний потік закритий")
         val input = inputStream ?: throw IOException("OBD вхідний потік закритий")
 
@@ -245,7 +267,7 @@ class BluetoothObdManager(
                 sb.append(ch)
             } else {
                 try {
-                    Thread.sleep(2)
+                    Thread.sleep(1)
                 } catch (_: InterruptedException) {
                     break
                 }
@@ -298,7 +320,8 @@ class BluetoothObdManager(
         val idx = clean.indexOf("4105")
         if (idx != -1 && clean.length >= idx + 6) {
             return try {
-                clean.substring(idx + 4, idx + 6).toInt(16) - 40
+                val t = clean.substring(idx + 4, idx + 6).toInt(16) - 40
+                if (t in -30..140) t else null
             } catch (_: Exception) {
                 null
             }
@@ -312,6 +335,7 @@ class BluetoothObdManager(
     }
 
     fun disconnect() {
+        manualDisconnect = true
         pollingJob?.cancel()
         pollingJob = null
         closeSocketQuietly()

@@ -106,6 +106,15 @@ object AppController {
         synthesizer.stop()
     }
 
+    fun shutdown(context: Context) {
+        obdManager.disconnect()
+        synthesizer.stop()
+        try {
+            SoundEngineService.stopService(context.applicationContext)
+        } catch (_: Exception) {
+        }
+    }
+
     fun startForegroundIfNeeded() {
         if (_settings.value.backgroundMode) {
             SoundEngineService.startService(appContext)

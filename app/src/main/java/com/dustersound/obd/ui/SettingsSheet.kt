@@ -21,6 +21,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BatteryChargingFull
 import androidx.compose.material.icons.rounded.Bluetooth
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -50,6 +51,7 @@ import com.dustersound.obd.AppController
 import com.dustersound.obd.ui.theme.AccentOrange
 import com.dustersound.obd.ui.theme.BorderSubtle
 import com.dustersound.obd.ui.theme.StatusGreen
+import com.dustersound.obd.ui.theme.StatusRed
 import com.dustersound.obd.ui.theme.SurfaceDark
 import com.dustersound.obd.ui.theme.SurfaceElevated
 import com.dustersound.obd.ui.theme.TextPrimary
@@ -59,7 +61,8 @@ import kotlin.math.roundToInt
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onExitApp: () -> Unit
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -326,6 +329,30 @@ fun SettingsSheet(
                         "Вимкнути обмеження батареї HyperOS"
                     },
                     fontWeight = FontWeight.SemiBold,
+                    fontSize = 13.sp
+                )
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            FilledTonalButton(
+                onClick = onExitApp,
+                shape = RoundedCornerShape(12.dp),
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = StatusRed.copy(alpha = 0.2f),
+                    contentColor = StatusRed
+                ),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.PowerSettingsNew,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    text = "ВИЙТИ З ПРОГРАМИ",
+                    fontWeight = FontWeight.Black,
                     fontSize = 13.sp
                 )
             }

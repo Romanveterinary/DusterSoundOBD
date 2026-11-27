@@ -93,6 +93,10 @@ class MainActivity : ComponentActivity() {
                         } else {
                             requestMissingPermissions(connectAfter = true)
                         }
+                    },
+                    onExitApp = {
+                        AppController.shutdown(this@MainActivity)
+                        finishAffinity()
                     }
                 )
             }
@@ -145,7 +149,8 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun MainAppShell(
-    onRequestObdConnect: () -> Unit
+    onRequestObdConnect: () -> Unit,
+    onExitApp: () -> Unit
 ) {
     val config = LocalConfiguration.current
     val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
@@ -211,6 +216,7 @@ private fun MainAppShell(
                 0 -> SoundScreen(
                     onOpenSettings = { showSettings = true },
                     onRequestObdConnect = onRequestObdConnect,
+                    onExitApp = onExitApp,
                     modifier = Modifier.weight(1f)
                 )
                 else -> TelemetryPlaceholderScreen(
@@ -221,6 +227,9 @@ private fun MainAppShell(
     }
 
     if (showSettings) {
-        SettingsSheet(onDismiss = { showSettings = false })
+        SettingsSheet(
+            onDismiss = { showSettings = false },
+            onExitApp = onExitApp
+        )
     }
 }

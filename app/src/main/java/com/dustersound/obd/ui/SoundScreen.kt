@@ -25,6 +25,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bluetooth
 import androidx.compose.material.icons.rounded.BluetoothConnected
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VolumeOff
 import androidx.compose.material.icons.rounded.VolumeUp
@@ -69,6 +70,7 @@ import com.dustersound.obd.ui.theme.TextSecondary
 fun SoundScreen(
     onOpenSettings: () -> Unit,
     onRequestObdConnect: () -> Unit,
+    onExitApp: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val config = LocalConfiguration.current
@@ -114,7 +116,8 @@ fun SoundScreen(
                             onRequestObdConnect()
                         }
                     },
-                    onOpenSettings = onOpenSettings
+                    onOpenSettings = onOpenSettings,
+                    onExitApp = onExitApp
                 )
 
                 TachometerGauge(
@@ -199,7 +202,8 @@ fun SoundScreen(
                         onRequestObdConnect()
                     }
                 },
-                onOpenSettings = onOpenSettings
+                onOpenSettings = onOpenSettings,
+                onExitApp = onExitApp
             )
 
             Box(
@@ -266,7 +270,8 @@ private fun TopStatusBar(
     pollingHz: Float,
     isTestMode: Boolean,
     onConnectToggle: () -> Unit,
-    onOpenSettings: () -> Unit
+    onOpenSettings: () -> Unit,
+    onExitApp: () -> Unit
 ) {
     val (dotColor, statusText) = when (connectionState) {
         is ObdConnectionState.Connected -> StatusGreen to "OBD • ${pollingHz.toInt()} Hz"
@@ -337,6 +342,22 @@ private fun TopStatusBar(
                 imageVector = Icons.Rounded.Settings,
                 contentDescription = "Налаштування",
                 tint = TextPrimary
+            )
+        }
+
+        Spacer(modifier = Modifier.width(6.dp))
+
+        IconButton(
+            onClick = onExitApp,
+            modifier = Modifier
+                .size(42.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(StatusRed.copy(alpha = 0.2f))
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.PowerSettingsNew,
+                contentDescription = "Вийти з програми",
+                tint = StatusRed
             )
         }
     }

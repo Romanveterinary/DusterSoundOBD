@@ -1,32 +1,50 @@
 package com.dustersound.obd.audio
 
+enum class PresetCategory(val label: String) {
+    AUTO("АВТО"),
+    FUN("КОСМОС І ФАН")
+}
+
+enum class SynthMode {
+    COMBUSTION,
+    EV,
+    UFO,
+    STAR_FIGHTER,
+    ARCADE_8BIT,
+    MOPED_2T,
+    TRACTOR
+}
+
 data class EnginePreset(
     val id: String,
     val name: String,
     val subtitle: String,
     val accentHex: Long,
+    val category: PresetCategory,
+    val synthMode: SynthMode = SynthMode.COMBUSTION,
     val cylinders: Float,
     val virtualIdleRpm: Float,
     val virtualRedlineRpm: Float,
     val harmonics: FloatArray, // Weights for 1x, 2x, 3x, 4x, 5x firing order
-    val subRumbleAmount: Float, // Cross-plane / boxer uneven throb
-    val subOrderRatio: Float,   // Ratio relative to firing freq (e.g. 0.5f or 0.25f)
-    val grit: Float,            // Exhaust saturation / growl (0..3)
-    val exhaustNoise: Float,    // Air / roar texture (0..1)
-    val baseCutoffHz: Float,    // Low-pass filter base cutoff
+    val subRumbleAmount: Float,
+    val subOrderRatio: Float,
+    val grit: Float,
+    val exhaustNoise: Float,
+    val baseCutoffHz: Float,
     val hasTurbo: Boolean,
     val turboPitchScale: Float,
-    val defaultPopsBias: Float, // 0..1 multiplier for pops & bangs
-    val isEvMode: Boolean = false
+    val defaultPopsBias: Float
 )
 
 object EnginePresets {
     val all: List<EnginePreset> = listOf(
+        // --- AUTO ---
         EnginePreset(
             id = "v8_muscle",
             name = "V8 Muscle",
             subtitle = "6.2L Cross-Plane • Басовий рик",
             accentHex = 0xFFFF5722,
+            category = PresetCategory.AUTO,
             cylinders = 8f,
             virtualIdleRpm = 680f,
             virtualRedlineRpm = 6500f,
@@ -45,6 +63,7 @@ object EnginePresets {
             name = "V10 Supercar",
             subtitle = "5.2L Атмо • Високий крик",
             accentHex = 0xFFFFC107,
+            category = PresetCategory.AUTO,
             cylinders = 10f,
             virtualIdleRpm = 900f,
             virtualRedlineRpm = 8700f,
@@ -63,6 +82,7 @@ object EnginePresets {
             name = "Boxer Turbo",
             subtitle = "2.5L Subaru • Бу-бу-бу + Пшик",
             accentHex = 0xFF2979FF,
+            category = PresetCategory.AUTO,
             cylinders = 4f,
             virtualIdleRpm = 780f,
             virtualRedlineRpm = 7000f,
@@ -81,6 +101,7 @@ object EnginePresets {
             name = "Rally R4",
             subtitle = "2.0T WRC • Турбо + Відстріли",
             accentHex = 0xFF00E676,
+            category = PresetCategory.AUTO,
             cylinders = 4f,
             virtualIdleRpm = 950f,
             virtualRedlineRpm = 7600f,
@@ -99,6 +120,7 @@ object EnginePresets {
             name = "Sportbike I4",
             subtitle = "1000cc • 13 500 RPM",
             accentHex = 0xFFFF1744,
+            category = PresetCategory.AUTO,
             cylinders = 4f,
             virtualIdleRpm = 1350f,
             virtualRedlineRpm = 13500f,
@@ -117,6 +139,8 @@ object EnginePresets {
             name = "Cyber EV",
             subtitle = "Dual Motor • Турбінний інвертор",
             accentHex = 0xFF00E5FF,
+            category = PresetCategory.AUTO,
+            synthMode = SynthMode.EV,
             cylinders = 6f,
             virtualIdleRpm = 600f,
             virtualRedlineRpm = 12000f,
@@ -128,10 +152,114 @@ object EnginePresets {
             baseCutoffHz = 1800f,
             hasTurbo = true,
             turboPitchScale = 1.4f,
-            defaultPopsBias = 0f,
-            isEvMode = true
+            defaultPopsBias = 0f
+        ),
+
+        // --- SCI-FI & FUN ---
+        EnginePreset(
+            id = "ufo_saucer",
+            name = "UFO Тарілка",
+            subtitle = "Інопланетне віу-віу • Космос",
+            accentHex = 0xFF76FF03,
+            category = PresetCategory.FUN,
+            synthMode = SynthMode.UFO,
+            cylinders = 4f,
+            virtualIdleRpm = 800f,
+            virtualRedlineRpm = 9000f,
+            harmonics = floatArrayOf(1.0f, 0.4f, 0.2f, 0.1f, 0.05f),
+            subRumbleAmount = 0.2f,
+            subOrderRatio = 0.5f,
+            grit = 0.6f,
+            exhaustNoise = 0.05f,
+            baseCutoffHz = 2200f,
+            hasTurbo = false,
+            turboPitchScale = 0f,
+            defaultPopsBias = 0f
+        ),
+        EnginePreset(
+            id = "star_fighter",
+            name = "Star Fighter",
+            subtitle = "Космічний винищувач • Гіперрев",
+            accentHex = 0xFFD500F9,
+            category = PresetCategory.FUN,
+            synthMode = SynthMode.STAR_FIGHTER,
+            cylinders = 6f,
+            virtualIdleRpm = 900f,
+            virtualRedlineRpm = 11000f,
+            harmonics = floatArrayOf(1.0f, 0.8f, 0.6f, 0.4f, 0.2f),
+            subRumbleAmount = 0.3f,
+            subOrderRatio = 0.5f,
+            grit = 2.0f,
+            exhaustNoise = 0.28f,
+            baseCutoffHz = 1600f,
+            hasTurbo = true,
+            turboPitchScale = 1.3f,
+            defaultPopsBias = 0f
+        ),
+        EnginePreset(
+            id = "arcade_8bit",
+            name = "8-Bit Денді",
+            subtitle = "Ретро-гонка • Піксельний звук",
+            accentHex = 0xFFFFEA00,
+            category = PresetCategory.FUN,
+            synthMode = SynthMode.ARCADE_8BIT,
+            cylinders = 4f,
+            virtualIdleRpm = 800f,
+            virtualRedlineRpm = 8000f,
+            harmonics = floatArrayOf(1.0f, 0.5f, 0.33f, 0.25f, 0.2f),
+            subRumbleAmount = 0f,
+            subOrderRatio = 0.5f,
+            grit = 0.8f,
+            exhaustNoise = 0.05f,
+            baseCutoffHz = 1900f,
+            hasTurbo = false,
+            turboPitchScale = 0f,
+            defaultPopsBias = 0f
+        ),
+        EnginePreset(
+            id = "moped_2t",
+            name = "Мопед «Комар»",
+            subtitle = "50cc 2-Т • Динь-динь-дззз",
+            accentHex = 0xFFFF9100,
+            category = PresetCategory.FUN,
+            synthMode = SynthMode.MOPED_2T,
+            cylinders = 2f,
+            virtualIdleRpm = 1400f,
+            virtualRedlineRpm = 9500f,
+            harmonics = floatArrayOf(0.7f, 1.0f, 0.9f, 0.65f, 0.45f),
+            subRumbleAmount = 0.55f,
+            subOrderRatio = 0.5f,
+            grit = 2.6f,
+            exhaustNoise = 0.22f,
+            baseCutoffHz = 1350f,
+            hasTurbo = false,
+            turboPitchScale = 0f,
+            defaultPopsBias = 0.9f
+        ),
+        EnginePreset(
+            id = "tractor_mtz",
+            name = "Трактор МТЗ",
+            subtitle = "Старий дизель • Тра-та-та",
+            accentHex = 0xFF8D6E63,
+            category = PresetCategory.FUN,
+            synthMode = SynthMode.TRACTOR,
+            cylinders = 2f,
+            virtualIdleRpm = 480f,
+            virtualRedlineRpm = 2600f,
+            harmonics = floatArrayOf(1.0f, 0.85f, 0.65f, 0.45f, 0.3f),
+            subRumbleAmount = 0.95f,
+            subOrderRatio = 0.5f,
+            grit = 2.8f,
+            exhaustNoise = 0.38f,
+            baseCutoffHz = 480f,
+            hasTurbo = false,
+            turboPitchScale = 0f,
+            defaultPopsBias = 0.4f
         )
     )
 
     fun byId(id: String): EnginePreset = all.firstOrNull { it.id == id } ?: all.first()
+
+    fun byCategory(category: PresetCategory): List<EnginePreset> =
+        all.filter { it.category == category }
 }

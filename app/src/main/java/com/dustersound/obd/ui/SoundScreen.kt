@@ -43,6 +43,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.dustersound.obd.AppController
 import com.dustersound.obd.audio.EnginePreset
 import com.dustersound.obd.audio.EnginePresets
+import com.dustersound.obd.audio.PresetCategory
 import com.dustersound.obd.obd.ObdConnectionState
 import com.dustersound.obd.ui.components.TachometerGauge
 import com.dustersound.obd.ui.theme.BorderSubtle
@@ -86,6 +90,8 @@ fun SoundScreen(
 
     val accentColor = Color(activePreset.accentHex)
     val virtualRpm = AppController.getVirtualRpm()
+    var selectedCategory by rememberSaveable { mutableStateOf(activePreset.category) }
+    val visiblePresets = EnginePresets.byCategory(selectedCategory)
 
     if (isLandscape) {
         Row(
@@ -147,16 +153,14 @@ fun SoundScreen(
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = "ВИБІР ЗВУКУ АВТО",
-                    color = TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.2.sp
+                CategoryTabsRow(
+                    selected = selectedCategory,
+                    accentColor = accentColor,
+                    onSelect = { selectedCategory = it }
                 )
 
                 PresetCarousel(
-                    presets = EnginePresets.all,
+                    presets = visiblePresets,
                     activePreset = activePreset,
                     onSelect = { AppController.selectPreset(it) },
                     compact = true
@@ -244,8 +248,16 @@ fun SoundScreen(
                 Spacer(modifier = Modifier.height(10.dp))
             }
 
+            CategoryTabsRow(
+                selected = selectedCategory,
+                accentColor = accentColor,
+                onSelect = { selectedCategory = it }
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
             PresetCarousel(
-                presets = EnginePresets.all,
+                presets = visiblePresets,
                 activePreset = activePreset,
                 onSelect = { AppController.selectPreset(it) },
                 compact = false
@@ -501,6 +513,43 @@ private fun TestThrottlePanel(
                 )
                 Spacer(modifier = Modifier.width(4.dp))
                 Text("ГАЗ!", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryTabsRow(
+    selected: PresetCategory,
+    accentColor: Color,
+    onSelect: (PresetCategory) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        PresetCategory.entries.forEach { cat ->
+            val active = cat == selected
+            Surface(
+                color = if (active) accentColor.copy(alpha = 0.2f) else SurfaceDark,
+                shape = RoundedCornerShape(10.dp),
+                border = BorderStroke(1.dp, if (active) accentColor else BorderSubtle),
+                modifier = Modifier
+                    .weight(1f)
+                    .clickable { onSelect(cat) }
+            ) {
+                Box(
+                    modifier = Modifier.padding(vertical = 7.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = cat.label,
+                        color = if (active) accentColor else TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp
+                    )
+                }
             }
         }
     }

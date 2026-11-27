@@ -23,6 +23,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Speed
@@ -51,6 +53,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import com.dustersound.obd.net.Box26State
 import com.dustersound.obd.ui.DiagnosticsScreen
 import com.dustersound.obd.ui.SettingsSheet
 import com.dustersound.obd.ui.SoundScreen
@@ -58,6 +61,8 @@ import com.dustersound.obd.ui.SpeedScreen
 import com.dustersound.obd.ui.theme.AccentOrange
 import com.dustersound.obd.ui.theme.AmoledBlack
 import com.dustersound.obd.ui.theme.DusterSoundTheme
+import com.dustersound.obd.ui.theme.StatusGreen
+import com.dustersound.obd.ui.theme.StatusYellow
 import com.dustersound.obd.ui.theme.SurfaceDark
 import com.dustersound.obd.ui.theme.TextPrimary
 import com.dustersound.obd.ui.theme.TextSecondary
@@ -201,6 +206,24 @@ private fun MainAppShell(
     var showSettings by remember { mutableStateOf(false) }
     var navVisible by remember { mutableStateOf(true) }
     var interactionTick by remember { mutableIntStateOf(0) }
+    val box26State by AppController.box26State.collectAsState()
+
+    val box26Active = box26State !is Box26State.Off
+    val box26Color = when (box26State) {
+        is Box26State.Connected -> StatusGreen
+        Box26State.Searching -> StatusYellow
+        Box26State.Off -> TextSecondary
+    }
+    val box26Label = when (box26State) {
+        is Box26State.Connected -> "BOX26 OK"
+        Box26State.Searching -> "Пошук..."
+        Box26State.Off -> "BOX26"
+    }
+    val box26Icon = if (box26State is Box26State.Connected) {
+        Icons.Rounded.CastConnected
+    } else {
+        Icons.Rounded.Cast
+    }
 
     LaunchedEffect(selectedTab) {
         AppController.setSpeedPriorityMode(selectedTab == 1)
@@ -263,6 +286,22 @@ private fun MainAppShell(
                                 )
                             )
                         }
+                        NavigationBarItem(
+                            selected = box26Active,
+                            onClick = {
+                                AppController.toggleBox26Streaming()
+                                interactionTick++
+                            },
+                            icon = { Icon(imageVector = box26Icon, contentDescription = "BOX26") },
+                            label = { Text(box26Label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = box26Color,
+                                selectedTextColor = box26Color,
+                                unselectedIconColor = TextSecondary,
+                                unselectedTextColor = TextSecondary,
+                                indicatorColor = box26Color.copy(alpha = 0.16f)
+                            )
+                        )
                     }
                 }
             }
@@ -296,6 +335,22 @@ private fun MainAppShell(
                                 )
                             )
                         }
+                        NavigationRailItem(
+                            selected = box26Active,
+                            onClick = {
+                                AppController.toggleBox26Streaming()
+                                interactionTick++
+                            },
+                            icon = { Icon(imageVector = box26Icon, contentDescription = "BOX26") },
+                            label = { Text(box26Label) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = box26Color,
+                                selectedTextColor = box26Color,
+                                unselectedIconColor = TextSecondary,
+                                unselectedTextColor = TextSecondary,
+                                indicatorColor = box26Color.copy(alpha = 0.16f)
+                            )
+                        )
                     }
                 }
 

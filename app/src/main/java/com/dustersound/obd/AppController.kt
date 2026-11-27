@@ -10,6 +10,8 @@ import com.dustersound.obd.data.AppSettings
 import com.dustersound.obd.data.SettingsStore
 import com.dustersound.obd.data.WeatherInfo
 import com.dustersound.obd.data.WeatherManager
+import com.dustersound.obd.net.Box26State
+import com.dustersound.obd.net.Box26Streamer
 import com.dustersound.obd.obd.BluetoothObdManager
 import com.dustersound.obd.obd.DtcScanState
 import com.dustersound.obd.obd.GearCalculator
@@ -41,6 +43,8 @@ object AppController {
     private lateinit var obdManager: BluetoothObdManager
     private lateinit var weatherManager: WeatherManager
     private val synthesizer = EngineDspSynthesizer()
+    private val box26Streamer = Box26Streamer()
+    private var speedTabActive = false
 
     private val _settings = MutableStateFlow(AppSettings())
     val settings: StateFlow<AppSettings> = _settings.asStateFlow()
@@ -76,6 +80,8 @@ object AppController {
 
     private val _dtcState = MutableStateFlow<DtcScanState>(DtcScanState.Idle)
     val dtcState: StateFlow<DtcScanState> = _dtcState.asStateFlow()
+
+    val box26State: StateFlow<Box26State> = box26Streamer.state
 
     private var simJob: Job? = null
     private var blipBoost = 0f
@@ -158,9 +164,30 @@ object AppController {
     }
 
     fun setSpeedPriorityMode(enabled: Boolean) {
+        speedTabActive = enabled
+        updateObdPriority()
+    }
+
+    private fun updateObdPriority() {
         if (initialized) {
-            obdManager.speedPriorityMode = enabled
+            obdManager.speedPriorityMode = speedTabActive || box26Streamer.isActive
         }
+    }
+
+    fun toggleBox26Streaming() {
+        if (!initialized) return
+        if (box26Streamer.isActive) {
+            box26Streamer.stop()
+        } else {
+            startForegroundIfNeeded()
+            box26Streamer.start {
+                val t = _telemetry.value
+                val temp = t.coolantTempC ?: -99
+                val ovr = if (_isOverSpeedBlinking.value) 1 else 0
+                """{"spd":${t.speedKmh},"load":${t.engineLoadPct},"temp":$temp,"ovr":$ovr}"""
+            }
+        }
+        updateObdPriority()
     }
 
     fun setDiagnosticsMode(enabled: Boolean) {
@@ -182,7 +209,9 @@ object AppController {
     }
 
     fun ensureAudioRunning() {
-        synthesizer.start()
+        if (!_isMuted.value) {
+            synthesizer.start()
+        }
     }
 
     fun stopAudio() {
@@ -190,6 +219,7 @@ object AppController {
     }
 
     fun shutdown(context: Context) {
+        box26Streamer.stop()
         obdManager.disconnect()
         synthesizer.stop()
         try {
@@ -280,6 +310,12 @@ object AppController {
         val next = !_isMuted.value
         _isMuted.value = next
         synthesizer.isMuted = next
+        // Pause DSP completely when muted to save CPU/battery in background BOX26 mode
+        if (next) {
+            synthesizer.stop()
+        } else {
+            synthesizer.start()
+        }
     }
 
     fun updateSettings(newSettings: AppSettings) {

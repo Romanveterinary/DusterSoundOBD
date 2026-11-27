@@ -21,12 +21,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +45,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.dustersound.obd.AppController
+import com.dustersound.obd.data.WeatherInfo
 import com.dustersound.obd.obd.ShiftAdvice
 import com.dustersound.obd.ui.theme.AmoledBlack
 import com.dustersound.obd.ui.theme.BorderSubtle
@@ -54,6 +55,10 @@ import com.dustersound.obd.ui.theme.StatusYellow
 import com.dustersound.obd.ui.theme.SurfaceDark
 import com.dustersound.obd.ui.theme.TextPrimary
 import com.dustersound.obd.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val SpeedGreen = Color(0xFF00E676)   // 0 - 60
 private val SpeedBlue = Color(0xFF2979FF)    // 61 - 70
@@ -72,11 +77,20 @@ fun SpeedScreen(
 
     val telemetry by AppController.telemetry.collectAsState()
     val settings by AppController.settings.collectAsState()
+    val weather by AppController.weather.collectAsState()
     val isOverSpeedBlinking by AppController.isOverSpeedBlinking.collectAsState()
 
     var isHudMirror by rememberSaveable { mutableStateOf(false) }
 
-    // Boost brightness in HUD mode and restore when leaving SpeedScreen
+    // Live clock HH:mm
+    var currentTime by remember { mutableStateOf(formatNow()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            currentTime = formatNow()
+            delay(5000L)
+        }
+    }
+
     DisposableEffect(isHudMirror) {
         onHudModeChanged(isHudMirror)
         onDispose {
@@ -111,7 +125,6 @@ fun SpeedScreen(
     val lpgHighRpm = settings.lpgGuardEnabled && telemetry.rpm >= 4000
     val overheat = (telemetry.coolantTempC ?: 0) >= 103
 
-    // Whole screen flips vertically (scaleY = -1f) when HUD mirror is active for windshield reflection
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -145,7 +158,7 @@ fun SpeedScreen(
                 blinkAlpha = blinkAlpha
             )
 
-            // CENTER: Giant Speed Digits + 6-speed Gear / Shift indicator (Double-tap center for HUD mirror)
+            // CENTER: Clock+Weather | Giant Speed | 6-speed Gear (Double-tap center = HUD)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -163,8 +176,14 @@ fun SpeedScreen(
                     Row(
                         modifier = Modifier.fillMaxSize(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceEvenly
+                        horizontalArrangement = Arrangement.SpaceBetween
                     ) {
+                        ClockWeatherBadge(
+                            timeText = currentTime,
+                            weather = weather,
+                            compact = false
+                        )
+
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier.weight(1f)
@@ -172,9 +191,9 @@ fun SpeedScreen(
                             Text(
                                 text = telemetry.speedKmh.toString(),
                                 color = speedColor,
-                                fontSize = 190.sp,
+                                fontSize = 185.sp,
                                 fontWeight = FontWeight.Black,
-                                lineHeight = 180.sp,
+                                lineHeight = 175.sp,
                                 letterSpacing = (-6).sp,
                                 modifier = Modifier.alpha(if (isOverSpeedBlinking) blinkAlpha else 1f)
                             )
@@ -233,19 +252,32 @@ fun SpeedScreen(
                             modifier = Modifier.alpha(if (isOverSpeedBlinking) blinkAlpha else 1f)
                         )
 
-                        Spacer(modifier = Modifier.height(18.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
 
-                        GearShiftBadge(
-                            gear = telemetry.gear,
-                            shiftAdvice = telemetry.shiftAdvice,
-                            rpm = telemetry.rpm,
-                            compact = true
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            ClockWeatherBadge(
+                                timeText = currentTime,
+                                weather = weather,
+                                compact = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                            GearShiftBadge(
+                                gear = telemetry.gear,
+                                shiftAdvice = telemetry.shiftAdvice,
+                                rpm = telemetry.rpm,
+                                compact = true,
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
             }
 
-            // BOTTOM: Duster Coolant Temperature Bar + Voltage + Tap-to-Lock Orientation
+            // BOTTOM: Duster Coolant Temperature Bar + Voltage + Orientation Lock
             CoolantTempBottomBar(
                 tempC = telemetry.coolantTempC,
                 voltage = telemetry.voltage,
@@ -254,6 +286,62 @@ fun SpeedScreen(
                 orientationLock = settings.orientationLock,
                 onCycleOrientation = { AppController.cycleOrientationLock() }
             )
+        }
+    }
+}
+
+private fun formatNow(): String =
+    SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+
+@Composable
+private fun ClockWeatherBadge(
+    timeText: String,
+    weather: WeatherInfo?,
+    compact: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val borderColor = if (weather?.isIceRisk == true) EcoCyan else BorderSubtle
+
+    Surface(
+        color = SurfaceDark,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(if (weather?.isIceRisk == true) 1.5.dp else 1.dp, borderColor),
+        modifier = modifier
+    ) {
+        Column(
+            modifier = Modifier.padding(
+                horizontal = if (compact) 14.dp else 20.dp,
+                vertical = if (compact) 10.dp else 14.dp
+            ),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "ЧАС",
+                color = TextSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.sp
+            )
+            Text(
+                text = timeText,
+                color = TextPrimary,
+                fontSize = if (compact) 28.sp else 36.sp,
+                fontWeight = FontWeight.Black
+            )
+            if (weather != null) {
+                val sign = if (weather.tempC > 0) "+" else ""
+                val text = if (weather.isIceRisk) {
+                    "❄ $sign${weather.tempC}°C Ожеледиця"
+                } else {
+                    "$sign${weather.tempC}°C ${weather.description}"
+                }
+                Text(
+                    text = text.trim(),
+                    color = if (weather.isIceRisk) EcoCyan else TextSecondary,
+                    fontSize = if (compact) 11.sp else 12.sp,
+                    fontWeight = if (weather.isIceRisk) FontWeight.Bold else FontWeight.Medium
+                )
+            }
         }
     }
 }
@@ -322,7 +410,8 @@ private fun GearShiftBadge(
     gear: String,
     shiftAdvice: ShiftAdvice,
     rpm: Int,
-    compact: Boolean
+    compact: Boolean,
+    modifier: Modifier = Modifier
 ) {
     val borderColor = when (shiftAdvice) {
         ShiftAdvice.UP -> StatusGreen
@@ -333,50 +422,61 @@ private fun GearShiftBadge(
     Surface(
         color = SurfaceDark,
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(if (shiftAdvice != ShiftAdvice.NONE) 2.dp else 1.dp, borderColor)
+        border = BorderStroke(if (shiftAdvice != ShiftAdvice.NONE) 2.dp else 1.dp, borderColor),
+        modifier = modifier
     ) {
         if (compact) {
-            Row(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            Column(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
-                    text = "КПП",
+                    text = "ПЕРЕДАЧА",
                     color = TextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp
                 )
-                Text(
-                    text = gear,
-                    color = TextPrimary,
-                    fontSize = 36.sp,
-                    fontWeight = FontWeight.Black
-                )
-                when (shiftAdvice) {
-                    ShiftAdvice.UP -> Text(
-                        text = "▲ ВГОРУ",
-                        color = StatusGreen,
-                        fontSize = 18.sp,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = gear,
+                        color = TextPrimary,
+                        fontSize = 28.sp,
                         fontWeight = FontWeight.Black
                     )
-                    ShiftAdvice.DOWN -> Text(
-                        text = "▼ ВНИЗ",
-                        color = StatusYellow,
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Black
-                    )
-                    ShiftAdvice.NONE -> Text(
-                        text = "$rpm об/хв",
-                        color = TextSecondary,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold
-                    )
+                    when (shiftAdvice) {
+                        ShiftAdvice.UP -> Text(
+                            text = "▲ ВГОРУ",
+                            color = StatusGreen,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                        ShiftAdvice.DOWN -> Text(
+                            text = "▼ ВНИЗ",
+                            color = StatusYellow,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Black
+                        )
+                        ShiftAdvice.NONE -> Text(
+                            text = "$rpm",
+                            color = TextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
                 }
+                Text(
+                    text = if (shiftAdvice == ShiftAdvice.NONE) "об/хв" else "$rpm об/хв",
+                    color = TextSecondary,
+                    fontSize = 11.sp
+                )
             }
         } else {
             Column(
-                modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+                modifier = Modifier.padding(horizontal = 22.dp, vertical = 14.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
                 Text(
@@ -390,21 +490,21 @@ private fun GearShiftBadge(
                     Text(
                         text = "▲",
                         color = StatusGreen,
-                        fontSize = 28.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Black
                     )
                 }
                 Text(
                     text = gear,
                     color = TextPrimary,
-                    fontSize = 56.sp,
+                    fontSize = 52.sp,
                     fontWeight = FontWeight.Black
                 )
                 if (shiftAdvice == ShiftAdvice.DOWN) {
                     Text(
                         text = "▼",
                         color = StatusYellow,
-                        fontSize = 28.sp,
+                        fontSize = 26.sp,
                         fontWeight = FontWeight.Black
                     )
                 } else {
@@ -445,7 +545,6 @@ private fun CoolantTempBottomBar(
         else -> "↻ АВТО"
     }
 
-    // Scale 30°C .. 110°C into 0..1 bar fill
     val fraction = if (tempC == null) {
         0f
     } else {

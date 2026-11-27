@@ -51,10 +51,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.delay
+import com.dustersound.obd.ui.DiagnosticsScreen
 import com.dustersound.obd.ui.SettingsSheet
 import com.dustersound.obd.ui.SoundScreen
 import com.dustersound.obd.ui.SpeedScreen
-import com.dustersound.obd.ui.TelemetryPlaceholderScreen
 import com.dustersound.obd.ui.theme.AccentOrange
 import com.dustersound.obd.ui.theme.AmoledBlack
 import com.dustersound.obd.ui.theme.DusterSoundTheme
@@ -75,6 +75,9 @@ class MainActivity : ComponentActivity() {
             true
         }
         AppController.refreshPairedDevices()
+        if (results[Manifest.permission.ACCESS_COARSE_LOCATION] == true) {
+            AppController.refreshWeather()
+        }
         if (btGranted && pendingObdConnect) {
             pendingObdConnect = false
             AppController.connectObd()
@@ -168,6 +171,11 @@ class MainActivity : ComponentActivity() {
                 needed += Manifest.permission.POST_NOTIFICATIONS
             }
         }
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            needed += Manifest.permission.ACCESS_COARSE_LOCATION
+        }
         if (needed.isNotEmpty()) {
             pendingObdConnect = connectAfter
             permissionLauncher.launch(needed.toTypedArray())
@@ -196,6 +204,7 @@ private fun MainAppShell(
 
     LaunchedEffect(selectedTab) {
         AppController.setSpeedPriorityMode(selectedTab == 1)
+        AppController.setDiagnosticsMode(selectedTab == 2)
     }
 
     LaunchedEffect(interactionTick, showSettings) {
@@ -301,7 +310,7 @@ private fun MainAppShell(
                         onHudModeChanged = onHudModeChanged,
                         modifier = Modifier.weight(1f)
                     )
-                    else -> TelemetryPlaceholderScreen(
+                    else -> DiagnosticsScreen(
                         modifier = Modifier.weight(1f)
                     )
                 }

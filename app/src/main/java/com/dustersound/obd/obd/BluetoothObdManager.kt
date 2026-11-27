@@ -17,6 +17,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 
 class BluetoothObdManager(
@@ -35,11 +36,17 @@ class BluetoothObdManager(
     @Volatile
     private var manualDisconnect = false
 
+    private val pendingDtcScan = AtomicBoolean(false)
+    private val pendingDtcClear = AtomicBoolean(false)
+
     private val _connectionState = MutableStateFlow<ObdConnectionState>(ObdConnectionState.Disconnected)
     val connectionState: StateFlow<ObdConnectionState> = _connectionState.asStateFlow()
 
     private val _telemetry = MutableStateFlow(ObdTelemetry())
     val telemetry: StateFlow<ObdTelemetry> = _telemetry.asStateFlow()
+
+    private val _dtcState = MutableStateFlow<DtcScanState>(DtcScanState.Idle)
+    val dtcState: StateFlow<DtcScanState> = _dtcState.asStateFlow()
 
     @Volatile
     var readEngineLoad: Boolean = true
@@ -49,6 +56,27 @@ class BluetoothObdManager(
 
     @Volatile
     var speedPriorityMode: Boolean = false
+
+    @Volatile
+    var diagnosticsMode: Boolean = false
+
+    fun requestScanDtc() {
+        if (_connectionState.value !is ObdConnectionState.Connected) {
+            _dtcState.value = DtcScanState.Error("Спочатку підключіть OBD2")
+            return
+        }
+        _dtcState.value = DtcScanState.Scanning
+        pendingDtcScan.set(true)
+    }
+
+    fun requestClearDtc() {
+        if (_connectionState.value !is ObdConnectionState.Connected) {
+            _dtcState.value = DtcScanState.Error("Спочатку підключіть OBD2")
+            return
+        }
+        _dtcState.value = DtcScanState.Clearing
+        pendingDtcClear.set(true)
+    }
 
     @SuppressLint("MissingPermission")
     fun getPairedDevices(): List<PairedBtDevice> {
@@ -125,13 +153,13 @@ class BluetoothObdManager(
     private suspend fun initializeElm327() {
         sendCommand("ATZ", timeoutMs = 2200)
         delay(200)
-        sendCommand("ATE0")   // Echo off
-        sendCommand("ATL0")   // Linefeeds off
-        sendCommand("ATS0")   // Spaces off
-        sendCommand("ATH0")   // Headers off
-        sendCommand("ATAT2")  // Aggressive adaptive timing
-        sendCommand("ATST10") // Short 64ms timeout instead of 200ms
-        sendCommand("ATSP0")  // Auto protocol
+        sendCommand("ATE0")
+        sendCommand("ATL0")
+        sendCommand("ATS0")
+        sendCommand("ATH0")
+        sendCommand("ATAT2")
+        sendCommand("ATST10")
+        sendCommand("ATSP0")
         sendCommand("010C", timeoutMs = 2500)
     }
 
@@ -141,6 +169,7 @@ class BluetoothObdManager(
         var cycleCount = 0
         var lastVoltageTimeMs = 0L
         var lastCoolantTimeMs = 0L
+        var lastIntakeTimeMs = 0L
         var lastHzWindowStart = System.currentTimeMillis()
         var samplesInWindow = 0
         var currentHz = 0f
@@ -150,9 +179,48 @@ class BluetoothObdManager(
         var lastSpeed = 0
         var lastLoad = 20
         var lastCoolant: Int? = null
+        var lastIntake: Int? = null
+        var lastMap: Int? = null
+        var lastThrottle: Int? = null
+        var lastStft: Float? = null
+        var lastLtft: Float? = null
         var lastVoltage: Float? = null
 
         while (pollingJob?.isActive == true && socket?.isConnected == true && !manualDisconnect) {
+            // Handle queued DTC Mode 03 / Mode 04 requests safely without socket collisions
+            if (pendingDtcScan.compareAndSet(true, false)) {
+                try {
+                    val resp = sendCommand("03", timeoutMs = 2500)
+                    val codes = DtcDecoder.parseMode03Response(resp)
+                    _dtcState.value = DtcScanState.Result(
+                        codes = codes,
+                        message = if (codes.isEmpty()) "Активних помилок не знайдено" else null
+                    )
+                } catch (e: Exception) {
+                    _dtcState.value = DtcScanState.Error("Помилка сканування: ${e.message}")
+                }
+            }
+
+            if (pendingDtcClear.compareAndSet(true, false)) {
+                try {
+                    val resp = sendCommand("04", timeoutMs = 2500)
+                    val clean = resp.uppercase().replace(Regex("[^0-9A-F]"), "")
+                    if (clean.contains("44")) {
+                        _dtcState.value = DtcScanState.Result(
+                            codes = emptyList(),
+                            message = "Помилки Check Engine успішно скинуто"
+                        )
+                    } else {
+                        _dtcState.value = DtcScanState.Result(
+                            codes = emptyList(),
+                            message = "Команду скидання надіслано (перевірте повторним скануванням)"
+                        )
+                    }
+                } catch (e: Exception) {
+                    _dtcState.value = DtcScanState.Error("Помилка скидання: ${e.message}")
+                }
+            }
+
             val suffix = if (useSingleFrameHint) "1" else ""
 
             // Primary: RPM (010C)
@@ -160,7 +228,6 @@ class BluetoothObdManager(
             val parsedRpm = parseRpm(rpmResp)
 
             if (parsedRpm in 0..8500) {
-                // Glitch/spike filter: ignore single-frame impossible jumps (>2800 RPM) unless confirmed twice
                 if (lastRpm > 300 && abs(parsedRpm - lastRpm) > 2800) {
                     if (pendingSpikeRpm >= 0 && abs(parsedRpm - pendingSpikeRpm) < 1200) {
                         lastRpm = parsedRpm
@@ -183,43 +250,62 @@ class BluetoothObdManager(
 
             cycleCount++
 
-            val skipExtrasForTurbo = turboRpmOnly && !speedPriorityMode
+            val inDiag = diagnosticsMode
+            val skipExtrasForTurbo = turboRpmOnly && !speedPriorityMode && !inDiag
 
             if (!skipExtrasForTurbo) {
-                // Stagger Speed and Load on DIFFERENT cycles so there is never a double-query pause!
-                val shouldPollSpeed = speedPriorityMode || (cycleCount % 4 == 1)
+                val shouldPollSpeed = speedPriorityMode || (!inDiag && cycleCount % 4 == 1)
                 if (shouldPollSpeed) {
                     val spdResp = sendCommand("010D$suffix", timeoutMs = 700)
-                    val parsedSpd = parseSpeed(spdResp)
-                    if (parsedSpd in 0..240) {
-                        lastSpeed = parsedSpd
-                    }
+                    val parsedSpd = parseSingleByte(spdResp, "410D")
+                    if (parsedSpd in 0..240) lastSpeed = parsedSpd
                 }
 
-                val shouldPollLoad = readEngineLoad && (if (speedPriorityMode) cycleCount % 3 == 0 else cycleCount % 4 == 3)
+                val shouldPollLoad = (readEngineLoad || inDiag) &&
+                    (if (speedPriorityMode || inDiag) cycleCount % 3 == 0 else cycleCount % 4 == 3)
                 if (shouldPollLoad) {
                     val loadResp = sendCommand("0104$suffix", timeoutMs = 700)
-                    val parsedLoad = parseEngineLoad(loadResp)
-                    if (parsedLoad in 0..100) {
-                        lastLoad = parsedLoad
+                    val parsedLoad = parsePercent(loadResp, "4104")
+                    if (parsedLoad in 0..100) lastLoad = parsedLoad
+                }
+            }
+
+            // Extra diagnostics PIDs — polled ONLY when the Diagnostics tab is active!
+            if (inDiag) {
+                when (cycleCount % 4) {
+                    0 -> parseFuelTrim(sendCommand("0106$suffix", 700), "4106")?.let { lastStft = it }
+                    1 -> parseFuelTrim(sendCommand("0107$suffix", 700), "4107")?.let { lastLtft = it }
+                    2 -> {
+                        val mapVal = parseSingleByte(sendCommand("010B$suffix", 700), "410B")
+                        if (mapVal in 10..255) lastMap = mapVal
+                    }
+                    3 -> {
+                        val thrVal = parsePercent(sendCommand("0111$suffix", 700), "4111")
+                        if (thrVal in 0..100) lastThrottle = thrVal
                     }
                 }
             }
 
             val now = System.currentTimeMillis()
 
-            // Coolant temp (0105) every 10s
-            if (now - lastCoolantTimeMs >= 10000L && !skipExtrasForTurbo) {
+            // Coolant temp (0105)
+            val coolantInterval = if (inDiag) 3000L else 10000L
+            if (now - lastCoolantTimeMs >= coolantInterval && !skipExtrasForTurbo) {
                 lastCoolantTimeMs = now
-                val tempResp = sendCommand("0105$suffix", timeoutMs = 700)
-                parseCoolantTemp(tempResp)?.let { lastCoolant = it }
+                parseTemp(sendCommand("0105$suffix", 700), "4105")?.let { lastCoolant = it }
             }
 
-            // Battery voltage (ATRV) every 10s
-            if (now - lastVoltageTimeMs >= 10000L && !skipExtrasForTurbo) {
+            // Intake air temp (010F) — only in diagnostics tab
+            if (inDiag && now - lastIntakeTimeMs >= 4000L) {
+                lastIntakeTimeMs = now
+                parseTemp(sendCommand("010F$suffix", 700), "410F")?.let { lastIntake = it }
+            }
+
+            // Battery voltage (ATRV)
+            val voltInterval = if (inDiag) 3000L else 10000L
+            if (now - lastVoltageTimeMs >= voltInterval && !skipExtrasForTurbo) {
                 lastVoltageTimeMs = now
-                val voltResp = sendCommand("ATRV", timeoutMs = 700)
-                parseVoltage(voltResp)?.let { lastVoltage = it }
+                parseVoltage(sendCommand("ATRV", 700))?.let { lastVoltage = it }
             }
 
             if (now - lastHzWindowStart >= 1000L) {
@@ -234,6 +320,11 @@ class BluetoothObdManager(
                 speedKmh = lastSpeed,
                 engineLoadPct = lastLoad,
                 coolantTempC = lastCoolant,
+                intakeTempC = lastIntake,
+                mapKpa = lastMap,
+                throttlePct = lastThrottle,
+                stftPct = lastStft,
+                ltftPct = lastLtft,
                 voltage = lastVoltage,
                 pollingHz = currentHz,
                 isSimulated = false
@@ -289,9 +380,9 @@ class BluetoothObdManager(
         return -1
     }
 
-    private fun parseSpeed(response: String): Int {
+    private fun parseSingleByte(response: String, header: String): Int {
         val clean = response.uppercase().replace(Regex("[^0-9A-F]"), "")
-        val idx = clean.indexOf("410D")
+        val idx = clean.indexOf(header)
         if (idx != -1 && clean.length >= idx + 6) {
             return try {
                 clean.substring(idx + 4, idx + 6).toInt(16)
@@ -302,31 +393,22 @@ class BluetoothObdManager(
         return -1
     }
 
-    private fun parseEngineLoad(response: String): Int {
-        val clean = response.uppercase().replace(Regex("[^0-9A-F]"), "")
-        val idx = clean.indexOf("4104")
-        if (idx != -1 && clean.length >= idx + 6) {
-            return try {
-                (clean.substring(idx + 4, idx + 6).toInt(16) * 100) / 255
-            } catch (_: Exception) {
-                -1
-            }
-        }
-        return -1
+    private fun parsePercent(response: String, header: String): Int {
+        val raw = parseSingleByte(response, header)
+        return if (raw in 0..255) (raw * 100) / 255 else -1
     }
 
-    private fun parseCoolantTemp(response: String): Int? {
-        val clean = response.uppercase().replace(Regex("[^0-9A-F]"), "")
-        val idx = clean.indexOf("4105")
-        if (idx != -1 && clean.length >= idx + 6) {
-            return try {
-                val t = clean.substring(idx + 4, idx + 6).toInt(16) - 40
-                if (t in -30..140) t else null
-            } catch (_: Exception) {
-                null
-            }
-        }
-        return null
+    private fun parseTemp(response: String, header: String): Int? {
+        val raw = parseSingleByte(response, header)
+        if (raw !in 0..255) return null
+        val t = raw - 40
+        return if (t in -30..140) t else null
+    }
+
+    private fun parseFuelTrim(response: String, header: String): Float? {
+        val raw = parseSingleByte(response, header)
+        if (raw !in 0..255) return null
+        return ((raw - 128) * 100f) / 128f
     }
 
     private fun parseVoltage(response: String): Float? {

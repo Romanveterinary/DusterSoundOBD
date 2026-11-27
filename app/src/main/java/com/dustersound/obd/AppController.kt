@@ -8,7 +8,10 @@ import com.dustersound.obd.audio.EnginePresets
 import com.dustersound.obd.audio.SoundEngineService
 import com.dustersound.obd.data.AppSettings
 import com.dustersound.obd.data.SettingsStore
+import com.dustersound.obd.data.WeatherInfo
+import com.dustersound.obd.data.WeatherManager
 import com.dustersound.obd.obd.BluetoothObdManager
+import com.dustersound.obd.obd.DtcScanState
 import com.dustersound.obd.obd.GearCalculator
 import com.dustersound.obd.obd.ObdConnectionState
 import com.dustersound.obd.obd.ObdTelemetry
@@ -36,6 +39,7 @@ object AppController {
     private lateinit var appContext: Context
     private lateinit var settingsStore: SettingsStore
     private lateinit var obdManager: BluetoothObdManager
+    private lateinit var weatherManager: WeatherManager
     private val synthesizer = EngineDspSynthesizer()
 
     private val _settings = MutableStateFlow(AppSettings())
@@ -67,6 +71,12 @@ object AppController {
     private val _pairedDevices = MutableStateFlow<List<PairedBtDevice>>(emptyList())
     val pairedDevices: StateFlow<List<PairedBtDevice>> = _pairedDevices.asStateFlow()
 
+    private val _weather = MutableStateFlow<WeatherInfo?>(null)
+    val weather: StateFlow<WeatherInfo?> = _weather.asStateFlow()
+
+    private val _dtcState = MutableStateFlow<DtcScanState>(DtcScanState.Idle)
+    val dtcState: StateFlow<DtcScanState> = _dtcState.asStateFlow()
+
     private var simJob: Job? = null
     private var blipBoost = 0f
     private var over110StartTimeMs: Long? = null
@@ -79,10 +89,19 @@ object AppController {
 
         val btManager = appContext.getSystemService(BluetoothManager::class.java)
         obdManager = BluetoothObdManager(btManager?.adapter)
+        weatherManager = WeatherManager(appContext)
+        weatherManager.startPeriodicUpdates()
 
         val loaded = settingsStore.load()
         _settings.value = loaded
         applySettingsToEngine(loaded)
+
+        scope.launch {
+            weatherManager.weather.collect { _weather.value = it }
+        }
+        scope.launch {
+            obdManager.dtcState.collect { _dtcState.value = it }
+        }
 
         scope.launch {
             obdManager.connectionState.collect { state ->
@@ -142,6 +161,24 @@ object AppController {
         if (initialized) {
             obdManager.speedPriorityMode = enabled
         }
+    }
+
+    fun setDiagnosticsMode(enabled: Boolean) {
+        if (initialized) {
+            obdManager.diagnosticsMode = enabled
+        }
+    }
+
+    fun scanDtc() {
+        if (initialized) obdManager.requestScanDtc()
+    }
+
+    fun clearDtc() {
+        if (initialized) obdManager.requestClearDtc()
+    }
+
+    fun refreshWeather() {
+        if (initialized) weatherManager.refreshNow()
     }
 
     fun ensureAudioRunning() {

@@ -83,7 +83,11 @@ object AppController {
 
     val box26State: StateFlow<Box26State> = box26Streamer.state
 
+    private val _autoExitTriggered = MutableStateFlow(false)
+    val autoExitTriggered: StateFlow<Boolean> = _autoExitTriggered.asStateFlow()
+
     private var simJob: Job? = null
+    private var watchdogJob: Job? = null
     private var blipBoost = 0f
     private var over110StartTimeMs: Long? = null
 
@@ -130,6 +134,36 @@ object AppController {
         }
 
         startSimulatorLoop()
+        startAutoExitWatchdog()
+    }
+
+    fun consumeAutoExit() {
+        _autoExitTriggered.value = false
+    }
+
+    private fun startAutoExitWatchdog() {
+        watchdogJob?.cancel()
+        watchdogJob = scope.launch {
+            var disconnectedSinceMs: Long? = null
+            while (isActive) {
+                val enabled = _settings.value.autoExitNoObd
+                val inTest = _isTestMode.value
+                val connected = _connectionState.value is ObdConnectionState.Connected
+
+                if (enabled && !inTest && !connected) {
+                    val now = System.currentTimeMillis()
+                    val start = disconnectedSinceMs ?: now.also { disconnectedSinceMs = it }
+                    if (now - start >= 10L * 60L * 1000L) { // 10 minutes
+                        disconnectedSinceMs = null
+                        shutdown(appContext)
+                        _autoExitTriggered.value = true
+                    }
+                } else {
+                    disconnectedSinceMs = null
+                }
+                delay(5000L)
+            }
+        }
     }
 
     private fun enrichTelemetry(raw: ObdTelemetry): ObdTelemetry {

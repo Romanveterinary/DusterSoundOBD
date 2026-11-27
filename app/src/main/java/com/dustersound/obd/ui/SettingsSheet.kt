@@ -401,6 +401,13 @@ fun SettingsSheet(
                 onCheckedChange = { AppController.updateSettings(settings.copy(backgroundMode = it)) }
             )
 
+            ToggleRow(
+                title = "Автовихід без OBD (10 хв)",
+                subtitle = "Повне вимкнення додатку через 10 хв після втрати зв'язку (поза ТЕСТ)",
+                checked = settings.autoExitNoObd,
+                onCheckedChange = { AppController.updateSettings(settings.copy(autoExitNoObd = it)) }
+            )
+
             Spacer(modifier = Modifier.height(8.dp))
 
             val powerManager = context.getSystemService(PowerManager::class.java)

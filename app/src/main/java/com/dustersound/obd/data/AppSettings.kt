@@ -19,6 +19,7 @@ data class AppSettings(
     val turboRpmOnly: Boolean = false, // Poll ONLY 010C1 on Sound tab for min latency
     val keepScreenOn: Boolean = true,
     val backgroundMode: Boolean = true,
+    val autoExitNoObd: Boolean = true, // Auto-shutdown after 10 min without OBD (outside Test mode)
     val orientationLock: Int = 0, // 0=Auto, 1=Landscape, 2=ReverseLandscape, 3=Portrait
     // Phase 2: Speed, 6-speed 4x4 shift indicator & LPG guard
     val shiftUpRpm: Int = 2900,
@@ -47,6 +48,7 @@ class SettingsStore(context: Context) {
         turboRpmOnly = prefs.getBoolean("turbo_rpm_only", false),
         keepScreenOn = prefs.getBoolean("keep_screen_on", true),
         backgroundMode = prefs.getBoolean("background_mode", true),
+        autoExitNoObd = prefs.getBoolean("auto_exit_no_obd", true),
         orientationLock = prefs.getInt("orientation_lock", 0),
         shiftUpRpm = prefs.getInt("shift_up_rpm", 2900),
         lpgGuardEnabled = prefs.getBoolean("lpg_guard_enabled", true),
@@ -71,6 +73,7 @@ class SettingsStore(context: Context) {
             .putBoolean("turbo_rpm_only", settings.turboRpmOnly)
             .putBoolean("keep_screen_on", settings.keepScreenOn)
             .putBoolean("background_mode", settings.backgroundMode)
+            .putBoolean("auto_exit_no_obd", settings.autoExitNoObd)
             .putInt("orientation_lock", settings.orientationLock)
             .putInt("shift_up_rpm", settings.shiftUpRpm)
             .putBoolean("lpg_guard_enabled", settings.lpgGuardEnabled)

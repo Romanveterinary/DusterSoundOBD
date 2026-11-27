@@ -100,6 +100,14 @@ class MainActivity : ComponentActivity() {
         setContent {
             DusterSoundTheme {
                 val settings by AppController.settings.collectAsState()
+                val autoExit by AppController.autoExitTriggered.collectAsState()
+
+                LaunchedEffect(autoExit) {
+                    if (autoExit) {
+                        AppController.consumeAutoExit()
+                        finishAffinity()
+                    }
+                }
 
                 LaunchedEffect(settings.keepScreenOn) {
                     if (settings.keepScreenOn) {

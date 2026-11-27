@@ -9,6 +9,7 @@ import com.dustersound.obd.audio.SoundEngineService
 import com.dustersound.obd.data.AppSettings
 import com.dustersound.obd.data.SettingsStore
 import com.dustersound.obd.obd.BluetoothObdManager
+import com.dustersound.obd.obd.GearCalculator
 import com.dustersound.obd.obd.ObdConnectionState
 import com.dustersound.obd.obd.ObdTelemetry
 import com.dustersound.obd.obd.PairedBtDevice
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * Process-wide controller keeping OBD, Simulator, Settings, and DSP audio alive
@@ -45,14 +47,19 @@ object AppController {
     private val _isMuted = MutableStateFlow(false)
     val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
 
-    private val _isTestMode = MutableStateFlow(true) // Start in Test mode so user can hear sound immediately
+    private val _isTestMode = MutableStateFlow(true)
     val isTestMode: StateFlow<Boolean> = _isTestMode.asStateFlow()
 
     private val _simThrottle = MutableStateFlow(0f) // 0..1
     val simThrottle: StateFlow<Float> = _simThrottle.asStateFlow()
 
-    private val _telemetry = MutableStateFlow(ObdTelemetry(rpm = 750, engineLoadPct = 18, isSimulated = true))
+    private val _telemetry = MutableStateFlow(
+        ObdTelemetry(rpm = 750, speedKmh = 0, engineLoadPct = 18, coolantTempC = 86, voltage = 14.2f, isSimulated = true)
+    )
     val telemetry: StateFlow<ObdTelemetry> = _telemetry.asStateFlow()
+
+    private val _isOverSpeedBlinking = MutableStateFlow(false)
+    val isOverSpeedBlinking: StateFlow<Boolean> = _isOverSpeedBlinking.asStateFlow()
 
     private val _connectionState = MutableStateFlow<ObdConnectionState>(ObdConnectionState.Disconnected)
     val connectionState: StateFlow<ObdConnectionState> = _connectionState.asStateFlow()
@@ -62,6 +69,7 @@ object AppController {
 
     private var simJob: Job? = null
     private var blipBoost = 0f
+    private var over110StartTimeMs: Long? = null
 
     fun init(context: Context) {
         if (initialized) return
@@ -76,7 +84,6 @@ object AppController {
         _settings.value = loaded
         applySettingsToEngine(loaded)
 
-        // Observe OBD connection & telemetry
         scope.launch {
             obdManager.connectionState.collect { state ->
                 _connectionState.value = state
@@ -86,16 +93,55 @@ object AppController {
             }
         }
         scope.launch {
-            obdManager.telemetry.collect { data ->
+            obdManager.telemetry.collect { raw ->
                 if (!_isTestMode.value) {
-                    _telemetry.value = data
-                    synthesizer.targetPhysicalRpm = data.rpm.toFloat()
-                    synthesizer.targetLoad = (data.engineLoadPct / 100f).coerceIn(0f, 1f)
+                    val enriched = enrichTelemetry(raw)
+                    _telemetry.value = enriched
+                    updateOverSpeedState(enriched.speedKmh)
+                    synthesizer.targetPhysicalRpm = enriched.rpm.toFloat()
+                    synthesizer.targetLoad = (enriched.engineLoadPct / 100f).coerceIn(0f, 1f)
                 }
             }
         }
 
         startSimulatorLoop()
+    }
+
+    private fun enrichTelemetry(raw: ObdTelemetry): ObdTelemetry {
+        val s = _settings.value
+        val correctedSpeed = (raw.speedKmh * (1f + s.speedCorrectionPct / 100f))
+            .roundToInt()
+            .coerceAtLeast(0)
+        val gearInt = GearCalculator.detectGear(raw.rpm, correctedSpeed)
+        val advice = GearCalculator.computeShiftAdvice(
+            gear = gearInt,
+            rpm = raw.rpm,
+            engineLoadPct = raw.engineLoadPct,
+            shiftUpRpm = s.shiftUpRpm
+        )
+        return raw.copy(
+            speedKmh = correctedSpeed,
+            gear = GearCalculator.gearLabel(gearInt),
+            shiftAdvice = advice
+        )
+    }
+
+    private fun updateOverSpeedState(speedKmh: Int) {
+        if (speedKmh > 110) {
+            val now = System.currentTimeMillis()
+            val start = over110StartTimeMs ?: now.also { over110StartTimeMs = it }
+            val delayMs = _settings.value.overSpeedBlinkDelaySec * 1000L
+            _isOverSpeedBlinking.value = (now - start) >= delayMs
+        } else {
+            over110StartTimeMs = null
+            _isOverSpeedBlinking.value = false
+        }
+    }
+
+    fun setSpeedPriorityMode(enabled: Boolean) {
+        if (initialized) {
+            obdManager.speedPriorityMode = enabled
+        }
     }
 
     fun ensureAudioRunning() {
@@ -224,23 +270,30 @@ object AppController {
                     }
 
                     val targetRpm = s.idleRpm + effectiveThrottle * (s.maxRpm - s.idleRpm)
-                    // Natural inertia: revs up quickly, drops slightly slower
                     val accel = if (targetRpm > simRpm) 0.24f else 0.11f
                     simRpm += (targetRpm - simRpm) * accel
 
                     val loadPct = (15 + effectiveThrottle * 85).toInt().coerceIn(0, 100)
+                    // Simulated speed proportional to throttle for previewing colors if needed
+                    val simSpeed = (effectiveThrottle * 135f).roundToInt()
+
                     synthesizer.targetPhysicalRpm = simRpm
                     synthesizer.targetLoad = loadPct / 100f
 
-                    _telemetry.value = ObdTelemetry(
+                    val raw = ObdTelemetry(
                         rpm = simRpm.toInt(),
+                        speedKmh = simSpeed,
                         engineLoadPct = loadPct,
+                        coolantTempC = 86,
                         voltage = 14.2f,
                         pollingHz = 50f,
                         isSimulated = true
                     )
+                    val enriched = enrichTelemetry(raw)
+                    _telemetry.value = enriched
+                    updateOverSpeedState(enriched.speedKmh)
                 }
-                delay(20) // 50 Hz simulator tick
+                delay(20)
             }
         }
     }

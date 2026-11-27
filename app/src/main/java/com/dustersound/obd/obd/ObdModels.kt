@@ -8,11 +8,21 @@ sealed class ObdConnectionState {
     data class Error(val message: String) : ObdConnectionState()
 }
 
+enum class ShiftAdvice {
+    NONE,
+    UP,
+    DOWN
+}
+
 data class ObdTelemetry(
     val rpm: Int = 0,
+    val speedKmh: Int = 0,
     val engineLoadPct: Int = 20,
+    val coolantTempC: Int? = null,
     val voltage: Float? = null,
     val pollingHz: Float = 0f,
+    val gear: String = "N",
+    val shiftAdvice: ShiftAdvice = ShiftAdvice.NONE,
     val isSimulated: Boolean = false
 )
 

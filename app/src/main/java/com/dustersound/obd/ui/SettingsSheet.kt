@@ -269,6 +269,73 @@ fun SettingsSheet(
             HorizontalDivider(color = BorderSubtle)
             Spacer(modifier = Modifier.height(14.dp))
 
+            // Speed, 6-speed 4x4 & LPG Guard
+            SectionTitle("ШВИДКІСТЬ, КПП 6-СТ (4x4) ТА ГБО")
+
+            SliderRow(
+                title = "Підказка перемикання вгору (▲)",
+                valueLabel = "${settings.shiftUpRpm} RPM",
+                value = settings.shiftUpRpm.toFloat(),
+                range = 2200f..4500f,
+                onChange = {
+                    AppController.updateSettings(settings.copy(shiftUpRpm = (it / 100f).roundToInt() * 100))
+                }
+            )
+
+            SliderRow(
+                title = "Корекція швидкості (під гуму)",
+                valueLabel = "${if (settings.speedCorrectionPct > 0) "+" else ""}${settings.speedCorrectionPct}%",
+                value = settings.speedCorrectionPct.toFloat(),
+                range = -10f..10f,
+                onChange = {
+                    AppController.updateSettings(settings.copy(speedCorrectionPct = it.roundToInt()))
+                }
+            )
+
+            ToggleRow(
+                title = "ГБО-сторож (>4000 RPM)",
+                subtitle = "Попередження захисту клапанів при високих обертах на газу",
+                checked = settings.lpgGuardEnabled,
+                onCheckedChange = { AppController.updateSettings(settings.copy(lpgGuardEnabled = it)) }
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = "Блимання при перевищенні >110 км/год",
+                color = TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(0 to "Одразу", 60 to "Через 1 хв", 300 to "Через 5 хв").forEach { (sec, label) ->
+                    val active = settings.overSpeedBlinkDelaySec == sec
+                    Surface(
+                        color = if (active) AccentOrange.copy(alpha = 0.22f) else SurfaceElevated,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, if (active) AccentOrange else BorderSubtle),
+                        modifier = Modifier
+                            .weight(1f)
+                            .clickable { AppController.updateSettings(settings.copy(overSpeedBlinkDelaySec = sec)) }
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (active) AccentOrange else TextPrimary,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = BorderSubtle)
+            Spacer(modifier = Modifier.height(14.dp))
+
             // System & HyperOS
             SectionTitle("СИСТЕМА ТА POCO / HYPEROS")
 

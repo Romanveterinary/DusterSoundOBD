@@ -17,7 +17,12 @@ data class AppSettings(
     val speakerBassCut: Boolean = true,
     val readEngineLoad: Boolean = true,
     val keepScreenOn: Boolean = true,
-    val backgroundMode: Boolean = true
+    val backgroundMode: Boolean = true,
+    // Phase 2: Speed, 6-speed 4x4 shift indicator & LPG guard
+    val shiftUpRpm: Int = 2900,
+    val lpgGuardEnabled: Boolean = true,
+    val speedCorrectionPct: Int = 0, // -10 .. +10 %
+    val overSpeedBlinkDelaySec: Int = 300 // 0 = immediately, 60 = 1 min, 300 = 5 min
 )
 
 class SettingsStore(context: Context) {
@@ -38,7 +43,11 @@ class SettingsStore(context: Context) {
         speakerBassCut = prefs.getBoolean("speaker_bass_cut", true),
         readEngineLoad = prefs.getBoolean("read_engine_load", true),
         keepScreenOn = prefs.getBoolean("keep_screen_on", true),
-        backgroundMode = prefs.getBoolean("background_mode", true)
+        backgroundMode = prefs.getBoolean("background_mode", true),
+        shiftUpRpm = prefs.getInt("shift_up_rpm", 2900),
+        lpgGuardEnabled = prefs.getBoolean("lpg_guard_enabled", true),
+        speedCorrectionPct = prefs.getInt("speed_correction_pct", 0),
+        overSpeedBlinkDelaySec = prefs.getInt("overspeed_blink_delay_sec", 300)
     )
 
     fun save(settings: AppSettings) {
@@ -57,6 +66,10 @@ class SettingsStore(context: Context) {
             .putBoolean("read_engine_load", settings.readEngineLoad)
             .putBoolean("keep_screen_on", settings.keepScreenOn)
             .putBoolean("background_mode", settings.backgroundMode)
+            .putInt("shift_up_rpm", settings.shiftUpRpm)
+            .putBoolean("lpg_guard_enabled", settings.lpgGuardEnabled)
+            .putInt("speed_correction_pct", settings.speedCorrectionPct)
+            .putInt("overspeed_blink_delay_sec", settings.overSpeedBlinkDelaySec)
             .apply()
     }
 }

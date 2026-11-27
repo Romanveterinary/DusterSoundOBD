@@ -40,6 +40,13 @@ class BluetoothObdManager(
     @Volatile
     var readEngineLoad: Boolean = true
 
+    /**
+     * When true (Speed tab active), poll Speed (010D) every cycle so speedometer is ultra-responsive.
+     * When false (Sound tab active), prioritize RPM (010C) every cycle and poll Speed every 4th cycle.
+     */
+    @Volatile
+    var speedPriorityMode: Boolean = false
+
     @SuppressLint("MissingPermission")
     fun getPairedDevices(): List<PairedBtDevice> {
         val adapter = bluetoothAdapter ?: return emptyList()
@@ -111,16 +118,14 @@ class BluetoothObdManager(
     }
 
     private suspend fun initializeElm327() {
-        // Reset ELM327 v1.5 and optimize for maximum polling rate
         sendCommand("ATZ", timeoutMs = 2500)
         delay(250)
-        sendCommand("ATE0") // Echo OFF
-        sendCommand("ATL0") // Linefeeds OFF
-        sendCommand("ATS0") // Spaces OFF (less bytes over BT)
-        sendCommand("ATH0") // Headers OFF
-        sendCommand("ATAT2") // Aggressive adaptive timing
-        sendCommand("ATSP0") // Auto protocol (ISO 15765-4 CAN on Duster 2017)
-        // Warm up bus with one RPM query so protocol locks before loop
+        sendCommand("ATE0")
+        sendCommand("ATL0")
+        sendCommand("ATS0")
+        sendCommand("ATH0")
+        sendCommand("ATAT2")
+        sendCommand("ATSP0")
         sendCommand("010C", timeoutMs = 3000)
     }
 
@@ -129,17 +134,22 @@ class BluetoothObdManager(
         var singleFrameFailures = 0
         var cycleCount = 0
         var lastVoltageTimeMs = 0L
+        var lastCoolantTimeMs = 0L
         var lastHzWindowStart = System.currentTimeMillis()
         var samplesInWindow = 0
         var currentHz = 0f
 
         var lastRpm = 0
+        var lastSpeed = 0
         var lastLoad = 20
+        var lastCoolant: Int? = null
         var lastVoltage: Float? = null
 
         while (pollingJob?.isActive == true && socket?.isConnected == true) {
-            val rpmCmd = if (useSingleFrameHint) "010C1" else "010C"
-            val rpmResp = sendCommand(rpmCmd, timeoutMs = 1000)
+            val suffix = if (useSingleFrameHint) "1" else ""
+
+            // Always read RPM (needed for sound + gear detection)
+            val rpmResp = sendCommand("010C$suffix", timeoutMs = 1000)
             val parsedRpm = parseRpm(rpmResp)
 
             if (parsedRpm >= 0) {
@@ -149,15 +159,25 @@ class BluetoothObdManager(
             } else if (useSingleFrameHint) {
                 singleFrameFailures++
                 if (singleFrameFailures >= 4) {
-                    // Fallback for ELM clones that reject trailing frame count '1'
                     useSingleFrameHint = false
                 }
             }
 
             cycleCount++
-            if (readEngineLoad && cycleCount % 4 == 0) {
-                val loadCmd = if (useSingleFrameHint) "01041" else "0104"
-                val loadResp = sendCommand(loadCmd, timeoutMs = 800)
+
+            // Speed PID (010D): every cycle in Speed tab, every 4th cycle in Sound tab
+            if (speedPriorityMode || cycleCount % 4 == 0) {
+                val spdResp = sendCommand("010D$suffix", timeoutMs = 800)
+                val parsedSpd = parseSpeed(spdResp)
+                if (parsedSpd in 0..255) {
+                    lastSpeed = parsedSpd
+                }
+            }
+
+            // Engine Load PID (0104): every 3rd cycle in Speed tab (for Eco bar), every 4th in Sound tab
+            val loadModulo = if (speedPriorityMode) 3 else 4
+            if (readEngineLoad && cycleCount % loadModulo == 0) {
+                val loadResp = sendCommand("0104$suffix", timeoutMs = 800)
                 val parsedLoad = parseEngineLoad(loadResp)
                 if (parsedLoad in 0..100) {
                     lastLoad = parsedLoad
@@ -165,6 +185,15 @@ class BluetoothObdManager(
             }
 
             val now = System.currentTimeMillis()
+
+            // Coolant temp PID (0105): every 10 seconds (zero impact on RPM/Speed rate)
+            if (now - lastCoolantTimeMs >= 10000L) {
+                lastCoolantTimeMs = now
+                val tempResp = sendCommand("0105$suffix", timeoutMs = 800)
+                parseCoolantTemp(tempResp)?.let { lastCoolant = it }
+            }
+
+            // Battery voltage (ATRV): every 8 seconds
             if (now - lastVoltageTimeMs >= 8000L) {
                 lastVoltageTimeMs = now
                 val voltResp = sendCommand("ATRV", timeoutMs = 800)
@@ -180,7 +209,9 @@ class BluetoothObdManager(
 
             _telemetry.value = ObdTelemetry(
                 rpm = lastRpm,
+                speedKmh = lastSpeed,
                 engineLoadPct = lastLoad,
+                coolantTempC = lastCoolant,
                 voltage = lastVoltage,
                 pollingHz = currentHz,
                 isSimulated = false
@@ -193,7 +224,6 @@ class BluetoothObdManager(
         val out = outputStream ?: throw IOException("OBD вихідний потік закритий")
         val input = inputStream ?: throw IOException("OBD вхідний потік закритий")
 
-        // Drain any stale bytes before sending
         while (input.available() > 0) {
             input.read()
         }
@@ -229,8 +259,20 @@ class BluetoothObdManager(
         val idx = clean.indexOf("410C")
         if (idx != -1 && clean.length >= idx + 8) {
             return try {
-                val raw = clean.substring(idx + 4, idx + 8).toInt(16)
-                raw / 4
+                clean.substring(idx + 4, idx + 8).toInt(16) / 4
+            } catch (_: Exception) {
+                -1
+            }
+        }
+        return -1
+    }
+
+    private fun parseSpeed(response: String): Int {
+        val clean = response.uppercase().replace(Regex("[^0-9A-F]"), "")
+        val idx = clean.indexOf("410D")
+        if (idx != -1 && clean.length >= idx + 6) {
+            return try {
+                clean.substring(idx + 4, idx + 6).toInt(16)
             } catch (_: Exception) {
                 -1
             }
@@ -243,13 +285,25 @@ class BluetoothObdManager(
         val idx = clean.indexOf("4104")
         if (idx != -1 && clean.length >= idx + 6) {
             return try {
-                val raw = clean.substring(idx + 4, idx + 6).toInt(16)
-                (raw * 100) / 255
+                (clean.substring(idx + 4, idx + 6).toInt(16) * 100) / 255
             } catch (_: Exception) {
                 -1
             }
         }
         return -1
+    }
+
+    private fun parseCoolantTemp(response: String): Int? {
+        val clean = response.uppercase().replace(Regex("[^0-9A-F]"), "")
+        val idx = clean.indexOf("4105")
+        if (idx != -1 && clean.length >= idx + 6) {
+            return try {
+                clean.substring(idx + 4, idx + 6).toInt(16) - 40
+            } catch (_: Exception) {
+                null
+            }
+        }
+        return null
     }
 
     private fun parseVoltage(response: String): Float? {

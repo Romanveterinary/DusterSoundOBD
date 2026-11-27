@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dashboard
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material3.Icon
@@ -39,6 +40,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.ContextCompat
 import com.dustersound.obd.ui.SettingsSheet
 import com.dustersound.obd.ui.SoundScreen
+import com.dustersound.obd.ui.SpeedScreen
 import com.dustersound.obd.ui.TelemetryPlaceholderScreen
 import com.dustersound.obd.ui.theme.AccentOrange
 import com.dustersound.obd.ui.theme.AmoledBlack
@@ -93,6 +95,15 @@ class MainActivity : ComponentActivity() {
                         } else {
                             requestMissingPermissions(connectAfter = true)
                         }
+                    },
+                    onHudModeChanged = { hudActive ->
+                        val lp = window.attributes
+                        lp.screenBrightness = if (hudActive) {
+                            1.0f
+                        } else {
+                            WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        }
+                        window.attributes = lp
                     },
                     onExitApp = {
                         AppController.shutdown(this@MainActivity)
@@ -150,6 +161,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MainAppShell(
     onRequestObdConnect: () -> Unit,
+    onHudModeChanged: (Boolean) -> Unit,
     onExitApp: () -> Unit
 ) {
     val config = LocalConfiguration.current
@@ -158,9 +170,14 @@ private fun MainAppShell(
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
 
+    LaunchedEffect(selectedTab) {
+        AppController.setSpeedPriorityMode(selectedTab == 1)
+    }
+
     val tabs = listOf(
         "Звук" to Icons.Rounded.GraphicEq,
-        "Приборка" to Icons.Rounded.Speed
+        "Швидкість" to Icons.Rounded.Speed,
+        "Приборка" to Icons.Rounded.Dashboard
     )
 
     Scaffold(
@@ -217,6 +234,10 @@ private fun MainAppShell(
                     onOpenSettings = { showSettings = true },
                     onRequestObdConnect = onRequestObdConnect,
                     onExitApp = onExitApp,
+                    modifier = Modifier.weight(1f)
+                )
+                1 -> SpeedScreen(
+                    onHudModeChanged = onHudModeChanged,
                     modifier = Modifier.weight(1f)
                 )
                 else -> TelemetryPlaceholderScreen(

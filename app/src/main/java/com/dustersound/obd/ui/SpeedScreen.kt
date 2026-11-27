@@ -10,8 +10,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -40,6 +39,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -145,16 +145,17 @@ fun SpeedScreen(
                 blinkAlpha = blinkAlpha
             )
 
-            // CENTER: Giant Speed Digits + 6-speed Gear / Shift indicator (Tap center for HUD mirror)
+            // CENTER: Giant Speed Digits + 6-speed Gear / Shift indicator (Double-tap center for HUD mirror)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) {
-                        isHudMirror = !isHudMirror
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = {
+                                isHudMirror = !isHudMirror
+                            }
+                        )
                     },
                 contentAlignment = Alignment.Center
             ) {
@@ -188,7 +189,7 @@ fun SpeedScreen(
                                 )
                             } else if (isHudMirror) {
                                 Text(
-                                    text = "HUD ДЗЕРКАЛО (тап — назад)",
+                                    text = "HUD ДЗЕРКАЛО (2× тап — назад)",
                                     color = TextSecondary,
                                     fontSize = 11.sp
                                 )
@@ -222,9 +223,9 @@ fun SpeedScreen(
                             text = if (isOverSpeedBlinking) {
                                 "ПЕРЕВИЩЕННЯ > 110 КМ/ГОД"
                             } else if (isHudMirror) {
-                                "HUD ДЗЕРКАЛО (тап — назад)"
+                                "HUD ДЗЕРКАЛО (2× тап — назад)"
                             } else {
-                                "км/год • тап по центру = HUD"
+                                "км/год • 2× тап по центру = HUD"
                             },
                             color = if (isOverSpeedBlinking) SpeedRed else TextSecondary,
                             fontSize = if (isOverSpeedBlinking) 14.sp else 12.sp,

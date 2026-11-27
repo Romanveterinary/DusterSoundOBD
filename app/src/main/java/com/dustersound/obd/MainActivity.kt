@@ -10,6 +10,14 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -36,8 +44,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.ContextCompat
+import kotlinx.coroutines.delay
 import com.dustersound.obd.ui.SettingsSheet
 import com.dustersound.obd.ui.SoundScreen
 import com.dustersound.obd.ui.SpeedScreen
@@ -169,9 +181,19 @@ private fun MainAppShell(
 
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     var showSettings by remember { mutableStateOf(false) }
+    var navVisible by remember { mutableStateOf(true) }
+    var interactionTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(selectedTab) {
         AppController.setSpeedPriorityMode(selectedTab == 1)
+    }
+
+    LaunchedEffect(interactionTick, showSettings) {
+        navVisible = true
+        if (!showSettings) {
+            delay(5000L)
+            navVisible = false
+        }
     }
 
     val tabs = listOf(
@@ -180,69 +202,99 @@ private fun MainAppShell(
         "Приборка" to Icons.Rounded.Dashboard
     )
 
-    Scaffold(
-        containerColor = AmoledBlack,
-        bottomBar = {
-            if (!isLandscape) {
-                NavigationBar(containerColor = SurfaceDark) {
-                    tabs.forEachIndexed { index, (label, icon) ->
-                        NavigationBarItem(
-                            selected = selectedTab == index,
-                            onClick = { selectedTab = index },
-                            icon = { Icon(imageVector = icon, contentDescription = label) },
-                            label = { Text(label) },
-                            colors = NavigationBarItemDefaults.colors(
-                                selectedIconColor = AccentOrange,
-                                selectedTextColor = AccentOrange,
-                                unselectedIconColor = TextSecondary,
-                                unselectedTextColor = TextSecondary,
-                                indicatorColor = AccentOrange.copy(alpha = 0.16f)
-                            )
-                        )
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        if (event.type == PointerEventType.Press || event.type == PointerEventType.Release) {
+                            navVisible = true
+                            interactionTick++
+                        }
                     }
                 }
             }
-        }
-    ) { innerPadding ->
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            if (isLandscape) {
-                NavigationRail(containerColor = SurfaceDark) {
-                    tabs.forEachIndexed { index, (label, icon) ->
-                        NavigationRailItem(
-                            selected = selectedTab == index,
-                            onClick = { selectedTab = index },
-                            icon = { Icon(imageVector = icon, contentDescription = label) },
-                            label = { Text(label) },
-                            colors = NavigationRailItemDefaults.colors(
-                                selectedIconColor = AccentOrange,
-                                selectedTextColor = AccentOrange,
-                                unselectedIconColor = TextSecondary,
-                                unselectedTextColor = TextSecondary,
-                                indicatorColor = AccentOrange.copy(alpha = 0.16f)
+    ) {
+        Scaffold(
+            containerColor = AmoledBlack,
+            bottomBar = {
+                AnimatedVisibility(
+                    visible = !isLandscape && navVisible,
+                    enter = slideInVertically { it } + fadeIn(),
+                    exit = slideOutVertically { it } + fadeOut()
+                ) {
+                    NavigationBar(containerColor = SurfaceDark) {
+                        tabs.forEachIndexed { index, (label, icon) ->
+                            NavigationBarItem(
+                                selected = selectedTab == index,
+                                onClick = {
+                                    selectedTab = index
+                                    interactionTick++
+                                },
+                                icon = { Icon(imageVector = icon, contentDescription = label) },
+                                label = { Text(label) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = AccentOrange,
+                                    selectedTextColor = AccentOrange,
+                                    unselectedIconColor = TextSecondary,
+                                    unselectedTextColor = TextSecondary,
+                                    indicatorColor = AccentOrange.copy(alpha = 0.16f)
+                                )
                             )
-                        )
+                        }
                     }
                 }
             }
+        ) { innerPadding ->
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            ) {
+                AnimatedVisibility(
+                    visible = isLandscape && navVisible,
+                    enter = slideInHorizontally { -it } + fadeIn(),
+                    exit = slideOutHorizontally { -it } + fadeOut()
+                ) {
+                    NavigationRail(containerColor = SurfaceDark) {
+                        tabs.forEachIndexed { index, (label, icon) ->
+                            NavigationRailItem(
+                                selected = selectedTab == index,
+                                onClick = {
+                                    selectedTab = index
+                                    interactionTick++
+                                },
+                                icon = { Icon(imageVector = icon, contentDescription = label) },
+                                label = { Text(label) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = AccentOrange,
+                                    selectedTextColor = AccentOrange,
+                                    unselectedIconColor = TextSecondary,
+                                    unselectedTextColor = TextSecondary,
+                                    indicatorColor = AccentOrange.copy(alpha = 0.16f)
+                                )
+                            )
+                        }
+                    }
+                }
 
-            when (selectedTab) {
-                0 -> SoundScreen(
-                    onOpenSettings = { showSettings = true },
-                    onRequestObdConnect = onRequestObdConnect,
-                    onExitApp = onExitApp,
-                    modifier = Modifier.weight(1f)
-                )
-                1 -> SpeedScreen(
-                    onHudModeChanged = onHudModeChanged,
-                    modifier = Modifier.weight(1f)
-                )
-                else -> TelemetryPlaceholderScreen(
-                    modifier = Modifier.weight(1f)
-                )
+                when (selectedTab) {
+                    0 -> SoundScreen(
+                        onOpenSettings = { showSettings = true },
+                        onRequestObdConnect = onRequestObdConnect,
+                        onExitApp = onExitApp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    1 -> SpeedScreen(
+                        onHudModeChanged = onHudModeChanged,
+                        modifier = Modifier.weight(1f)
+                    )
+                    else -> TelemetryPlaceholderScreen(
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
         }
     }

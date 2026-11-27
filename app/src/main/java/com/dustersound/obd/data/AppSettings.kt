@@ -1,0 +1,62 @@
+package com.dustersound.obd.data
+
+import android.content.Context
+import android.content.SharedPreferences
+
+data class AppSettings(
+    val selectedDeviceAddress: String? = null,
+    val selectedDeviceName: String? = null,
+    val autoConnect: Boolean = false,
+    val selectedPresetId: String = "v8_muscle",
+    val idleRpm: Int = 750,
+    val maxRpm: Int = 6200,
+    val rpmSmoothing: Float = 0.22f,
+    val volume: Float = 0.85f,
+    val turboGain: Float = 0.65f,
+    val popsLevel: Int = 1, // 0 = off, 1 = medium, 2 = aggressive
+    val speakerBassCut: Boolean = true,
+    val readEngineLoad: Boolean = true,
+    val keepScreenOn: Boolean = true,
+    val backgroundMode: Boolean = true
+)
+
+class SettingsStore(context: Context) {
+    private val prefs: SharedPreferences =
+        context.getSharedPreferences("duster_sound_obd_prefs", Context.MODE_PRIVATE)
+
+    fun load(): AppSettings = AppSettings(
+        selectedDeviceAddress = prefs.getString("bt_address", null),
+        selectedDeviceName = prefs.getString("bt_name", null),
+        autoConnect = prefs.getBoolean("auto_connect", false),
+        selectedPresetId = prefs.getString("preset_id", "v8_muscle") ?: "v8_muscle",
+        idleRpm = prefs.getInt("idle_rpm", 750),
+        maxRpm = prefs.getInt("max_rpm", 6200),
+        rpmSmoothing = prefs.getFloat("rpm_smoothing", 0.22f),
+        volume = prefs.getFloat("volume", 0.85f),
+        turboGain = prefs.getFloat("turbo_gain", 0.65f),
+        popsLevel = prefs.getInt("pops_level", 1),
+        speakerBassCut = prefs.getBoolean("speaker_bass_cut", true),
+        readEngineLoad = prefs.getBoolean("read_engine_load", true),
+        keepScreenOn = prefs.getBoolean("keep_screen_on", true),
+        backgroundMode = prefs.getBoolean("background_mode", true)
+    )
+
+    fun save(settings: AppSettings) {
+        prefs.edit()
+            .putString("bt_address", settings.selectedDeviceAddress)
+            .putString("bt_name", settings.selectedDeviceName)
+            .putBoolean("auto_connect", settings.autoConnect)
+            .putString("preset_id", settings.selectedPresetId)
+            .putInt("idle_rpm", settings.idleRpm)
+            .putInt("max_rpm", settings.maxRpm)
+            .putFloat("rpm_smoothing", settings.rpmSmoothing)
+            .putFloat("volume", settings.volume)
+            .putFloat("turbo_gain", settings.turboGain)
+            .putInt("pops_level", settings.popsLevel)
+            .putBoolean("speaker_bass_cut", settings.speakerBassCut)
+            .putBoolean("read_engine_load", settings.readEngineLoad)
+            .putBoolean("keep_screen_on", settings.keepScreenOn)
+            .putBoolean("background_mode", settings.backgroundMode)
+            .apply()
+    }
+}

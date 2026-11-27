@@ -1,0 +1,226 @@
+package com.dustersound.obd
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.core.content.ContextCompat
+import com.dustersound.obd.ui.SettingsSheet
+import com.dustersound.obd.ui.SoundScreen
+import com.dustersound.obd.ui.TelemetryPlaceholderScreen
+import com.dustersound.obd.ui.theme.AccentOrange
+import com.dustersound.obd.ui.theme.AmoledBlack
+import com.dustersound.obd.ui.theme.DusterSoundTheme
+import com.dustersound.obd.ui.theme.SurfaceDark
+import com.dustersound.obd.ui.theme.TextPrimary
+import com.dustersound.obd.ui.theme.TextSecondary
+
+class MainActivity : ComponentActivity() {
+
+    private var pendingObdConnect = false
+
+    private val permissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        val btGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            results[Manifest.permission.BLUETOOTH_CONNECT] == true
+        } else {
+            true
+        }
+        AppController.refreshPairedDevices()
+        if (btGranted && pendingObdConnect) {
+            pendingObdConnect = false
+            AppController.connectObd()
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+
+        AppController.init(applicationContext)
+        requestMissingPermissions(connectAfter = false)
+        AppController.startForegroundIfNeeded()
+
+        setContent {
+            DusterSoundTheme {
+                val settings by AppController.settings.collectAsState()
+
+                LaunchedEffect(settings.keepScreenOn) {
+                    if (settings.keepScreenOn) {
+                        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    } else {
+                        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    }
+                }
+
+                MainAppShell(
+                    onRequestObdConnect = {
+                        if (hasBluetoothPermissions()) {
+                            AppController.connectObd()
+                        } else {
+                            requestMissingPermissions(connectAfter = true)
+                        }
+                    }
+                )
+            }
+        }
+    }
+
+    private fun hasBluetoothPermissions(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) ==
+                PackageManager.PERMISSION_GRANTED &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+    }
+
+    private fun requestMissingPermissions(connectAfter: Boolean) {
+        val needed = mutableListOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_SCAN) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                needed += Manifest.permission.BLUETOOTH_SCAN
+            }
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.BLUETOOTH_CONNECT) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                needed += Manifest.permission.BLUETOOTH_CONNECT
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+            ) {
+                needed += Manifest.permission.POST_NOTIFICATIONS
+            }
+        }
+        if (needed.isNotEmpty()) {
+            pendingObdConnect = connectAfter
+            permissionLauncher.launch(needed.toTypedArray())
+        } else {
+            AppController.refreshPairedDevices()
+            if (connectAfter) {
+                AppController.connectObd()
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainAppShell(
+    onRequestObdConnect: () -> Unit
+) {
+    val config = LocalConfiguration.current
+    val isLandscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var showSettings by remember { mutableStateOf(false) }
+
+    val tabs = listOf(
+        "Звук" to Icons.Rounded.GraphicEq,
+        "Приборка" to Icons.Rounded.Speed
+    )
+
+    Scaffold(
+        containerColor = AmoledBlack,
+        bottomBar = {
+            if (!isLandscape) {
+                NavigationBar(containerColor = SurfaceDark) {
+                    tabs.forEachIndexed { index, (label, icon) ->
+                        NavigationBarItem(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            icon = { Icon(imageVector = icon, contentDescription = label) },
+                            label = { Text(label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = AccentOrange,
+                                selectedTextColor = AccentOrange,
+                                unselectedIconColor = TextSecondary,
+                                unselectedTextColor = TextSecondary,
+                                indicatorColor = AccentOrange.copy(alpha = 0.16f)
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    ) { innerPadding ->
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (isLandscape) {
+                NavigationRail(containerColor = SurfaceDark) {
+                    tabs.forEachIndexed { index, (label, icon) ->
+                        NavigationRailItem(
+                            selected = selectedTab == index,
+                            onClick = { selectedTab = index },
+                            icon = { Icon(imageVector = icon, contentDescription = label) },
+                            label = { Text(label) },
+                            colors = NavigationRailItemDefaults.colors(
+                                selectedIconColor = AccentOrange,
+                                selectedTextColor = AccentOrange,
+                                unselectedIconColor = TextSecondary,
+                                unselectedTextColor = TextSecondary,
+                                indicatorColor = AccentOrange.copy(alpha = 0.16f)
+                            )
+                        )
+                    }
+                }
+            }
+
+            when (selectedTab) {
+                0 -> SoundScreen(
+                    onOpenSettings = { showSettings = true },
+                    onRequestObdConnect = onRequestObdConnect,
+                    modifier = Modifier.weight(1f)
+                )
+                else -> TelemetryPlaceholderScreen(
+                    modifier = Modifier.weight(1f)
+                )
+            }
+        }
+    }
+
+    if (showSettings) {
+        SettingsSheet(onDismiss = { showSettings = false })
+    }
+}
